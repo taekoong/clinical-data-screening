@@ -1,7 +1,9 @@
 import { useState } from "react";
-import type { DataFile } from "../App";
+import type { DataFile, RulesDraft } from "../App";
 import type { ScreeningEngine } from "../engine/engine";
-import { errorText } from "../files";
+import { errorText, fileStem } from "../files";
+import { countRules, formToRules, rulesToForm } from "../rulesForm";
+import type { Rules } from "../types";
 
 const ANALYSIS_SHEET = "Analysis_Data";
 
@@ -10,6 +12,9 @@ interface Props {
   ready: boolean;
   dataFile: DataFile | null;
   onDataFile: (file: DataFile | null) => void;
+  // 앱에서 받은 파일의 Rules 시트를 검사 규칙으로 불러온다
+  draft: RulesDraft;
+  onDraft: (draft: RulesDraft) => void;
 }
 
 // 엑셀 파일 선택 + 시트 선택. 선택하면 컬럼 분석 결과(info)를 함께 보관한다.
@@ -18,6 +23,8 @@ export default function DataFilePicker({
   ready,
   dataFile,
   onDataFile,
+  draft,
+  onDraft,
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -31,6 +38,7 @@ export default function DataFilePicker({
     setNotice("");
     try {
       const found = await engine.readCodebook(bytes);
+      const ruleNotice = loadRules(name, found.rules);
       const columns = Object.keys(found.codebook);
       if (columns.length && (sheet ?? ANALYSIS_SHEET) === ANALYSIS_SHEET) {
         onDataFile({
@@ -44,10 +52,14 @@ export default function DataFilePicker({
           ),
         });
         setNotice(
-          `이 파일의 코드표(Codebook)를 불러왔습니다 (${columns.length}개 변수).`,
+          [
+            `이 파일의 코드표(Codebook)를 불러왔습니다 (${columns.length}개 변수).`,
+            ruleNotice,
+          ].join(" "),
         );
       } else {
         onDataFile({ name, bytes, info: await engine.inspect(bytes, sheet) });
+        setNotice(ruleNotice);
       }
     } catch (e) {
       setError(`엑셀 파일을 읽지 못했습니다. (${errorText(e)})`);
@@ -55,6 +67,27 @@ export default function DataFilePicker({
     } finally {
       setBusy(false);
     }
+  }
+
+  // 파일에 저장된 규칙이 지금 규칙과 다르면 불러온다 (지금 규칙이 있으면 먼저 물어본다)
+  function loadRules(name: string, rules: Rules) {
+    if (!Object.keys(rules).length) return "";
+    const count = countRules(rules);
+    const incoming = formToRules(rulesToForm(rules));
+    const current = formToRules(draft.form);
+    if (JSON.stringify(incoming) === JSON.stringify(current)) return "";
+    if (
+      countRules(current) &&
+      !confirm(
+        `이 파일에 저장된 검사 규칙(${count}개)으로 바꿀까요? 지금 규칙은 사라집니다. (취소하면 지금 규칙을 그대로 씁니다)`,
+      )
+    )
+      return "";
+    onDraft({
+      name: draft.name || fileStem(name),
+      form: rulesToForm(rules),
+    });
+    return `이 파일의 검사 규칙(${count}개)을 불러왔습니다.`;
   }
 
   async function onFile(file: File | undefined) {

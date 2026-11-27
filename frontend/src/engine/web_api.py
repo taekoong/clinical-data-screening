@@ -62,14 +62,15 @@ def api_describe(data, sheet, variables_json, rules_json, exclude_out_of_range):
     ), ensure_ascii=False)
 
 
-def api_export_variables(data, sheet, variables_json, plan_json, include_data, rules_json, exclude_out_of_range):
+def api_export_variables(data, sheet, variables_json, plan_json, include_data, rules_json, exclude_out_of_range,
+                         author_json, raw_sheet):
     return to_js(export_variables(
         bytes(data.to_py()), sheet, json.loads(variables_json), json.loads(plan_json), include_data,
-        json.loads(rules_json), exclude_out_of_range,
+        json.loads(rules_json), exclude_out_of_range, json.loads(author_json), raw_sheet or None,
     ))
 
-def api_export_analysis(data, sheet, codebook_json):
-    return to_js(export_analysis(bytes(data.to_py()), sheet, json.loads(codebook_json)))
+def api_export_analysis(data, sheet, codebook_json, author_json):
+    return to_js(export_analysis(bytes(data.to_py()), sheet, json.loads(codebook_json), json.loads(author_json)))
 
 def api_r_script(file_name, codebook_json, sheet):
     return build_r_script(file_name, json.loads(codebook_json), sheet or ANALYSIS_SHEET)

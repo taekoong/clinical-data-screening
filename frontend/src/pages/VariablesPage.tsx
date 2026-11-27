@@ -17,7 +17,7 @@ import {
   fileStem,
   readJsonFile,
 } from "../files";
-import { formToRules } from "../rulesForm";
+import { countRules, formToRules } from "../rulesForm";
 import type {
   CategoricalStats,
   Codebook,
@@ -62,6 +62,8 @@ interface Props {
   // 스크리닝에서 고쳤지만 아직 파일에 반영하지 않은 셀 수 (받는 파일에 들어가지 않는다)
   pendingEdits: number;
   onGoToScreening: () => void;
+  // Rules·Codebook 시트에 남길 정한 사람
+  worker: string;
 }
 
 export default function VariablesPage({
@@ -73,6 +75,7 @@ export default function VariablesPage({
   onGoToSetup,
   pendingEdits,
   onGoToScreening,
+  worker,
 }: Props) {
   if (!dataFile) {
     return (
@@ -101,6 +104,7 @@ export default function VariablesPage({
         onGoToSetup={onGoToSetup}
         pendingEdits={pendingEdits}
         onGoToScreening={onGoToScreening}
+        worker={worker}
       />
     </div>
   );
@@ -123,6 +127,7 @@ function Variables({
   onGoToSetup,
   pendingEdits,
   onGoToScreening,
+  worker,
 }: Props & { dataFile: DataFile }) {
   const profiles = dataFile.info.columns;
   // 새로고침 전의 변수 선택·구간 설정 (같은 파일·시트일 때만)
@@ -155,6 +160,7 @@ function Variables({
     saved?.excludeOutOfRange ?? false,
   );
   const rules = useMemo(() => formToRules(draft.form), [draft.form]);
+  const ruleCount = countRules(rules);
 
   useEffect(() => {
     saveWorkspace({
@@ -296,9 +302,7 @@ function Variables({
     return merged;
   }, [dataFile.codebook, check.plan.bins]);
   const stem = fileStem(dataFile.name);
-  const dataFileName = dataFile.codebook
-    ? analysisFileName(dataFile.name)
-    : `${stem}_coded.xlsx`;
+  const dataFileName = analysisFileName(dataFile.name);
   const waiting = Object.keys(variables).length - stats.length;
 
   // 유형별 빠른 선택: 그 유형이 모두 선택되어 있으면 해제, 아니면 모두 선택
@@ -341,6 +345,12 @@ function Variables({
   }
 
   async function download(includeData: boolean) {
+    if (includeData && !worker.trim()) {
+      setError(
+        "화면 오른쪽 위의 [작업자]에 이름을 입력해야 받을 수 있습니다. 규칙과 코드표에 누가 정했는지 남습니다.",
+      );
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -353,6 +363,7 @@ function Variables({
         includeData,
         rules,
         excludeOutOfRange,
+        { by: worker.trim(), rawSheet: dataFile.rawSheet },
       );
       downloadBlob(
         new Blob([bytes], { type: XLSX_TYPE }),
@@ -369,11 +380,8 @@ function Variables({
     setBusy(true);
     setError("");
     try {
-      const script = await engine.rScript(
-        dataFileName,
-        rCodebook,
-        dataFile.info.sheet,
-      );
+      // 받는 파일에서는 분석할 데이터가 항상 Analysis_Data 시트에 있다
+      const script = await engine.rScript(dataFileName, rCodebook);
       downloadBlob(
         new Blob([script], { type: "text/plain;charset=utf-8" }),
         `${stem}_load_data.R`,
@@ -443,8 +451,8 @@ function Variables({
           </label>
         </div>
         <p className="muted">
-          변수를 누르면 오른쪽에 요약이 나옵니다(↑↓ 키로 이동). 체크한 변수만
-          받는 파일에 들어갑니다.
+          변수를 누르면 오른쪽에 요약이 나옵니다(↑↓ 키로 이동). 체크한 변수는
+          [요약표만 받기]에 들어갑니다.
         </p>
         {!!dataFile.editedCells && (
           <p className="message message-ok">
@@ -618,7 +626,7 @@ function Variables({
           </div>
         )}
         <p className="muted">
-          체크한 {selected.size}개 변수가 들어갑니다
+          요약표에는 체크한 {selected.size}개 변수가 들어갑니다
           {waiting > 0 && computing ? ` (${waiting}개 계산 중…)` : ""}. 결측과
           숫자가 아닌 값은 계산에서 빠집니다.
         </p>
@@ -635,12 +643,19 @@ function Variables({
           <div className="download-card">
             <strong>분석용 데이터 (엑셀)</strong>
             <span className="muted small">
-              {dataFile.codebook
-                ? "원본 시트 + 분석용 데이터 시트(구간 열 포함) + 코드표 + 요약 시트"
-                : `${dataFile.info.sheet} 시트에 구간 열 추가 + 요약 시트 (구간이 있으면 코드표도)`}
-              {dataFile.editedCells
-                ? ` + Change_Log(스크리닝에서 고친 ${dataFile.editedCells}건의 수정 기록)`
-                : ""}
+              {[
+                "Analysis_Data(스크리닝 끝난 데이터, 고친 셀은 노란색·메모)",
+                dataFile.codebook && "Original_Data(원본)",
+                (dataFile.codebook || check.plan.bins.length > 0) &&
+                  "Codebook(코드·라벨)",
+                ruleCount > 0 && "Rules(규칙)",
+                (dataFile.editedCells ||
+                  dataFile.info.sheets.includes("Change_Log")) &&
+                  "Change_Log(수정 기록)",
+              ]
+                .filter(Boolean)
+                .join(" + ")}
+              . 규칙과 코드에는 정한 사람이 함께 남습니다.
             </span>
             <span className="mono small">{dataFileName}</span>
             <button

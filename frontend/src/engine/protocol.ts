@@ -28,6 +28,8 @@ export type WorkerRequest =
       includeData: boolean;
       rules: Rules;
       excludeOutOfRange: boolean;
+      author: { by: string; at: string };
+      rawSheet: string;
     }
   | { type: "validateRules"; id: number; rules: Rules }
   | {
@@ -62,6 +64,7 @@ export type WorkerRequest =
       data: Uint8Array;
       sheet: string;
       codebook: Codebook;
+      author: { by: string; at: string };
     }
   | { type: "rScript"; id: number; fileName: string; codebook: Codebook; sheet?: string }
   | { type: "readCodebook"; id: number; data: Uint8Array };

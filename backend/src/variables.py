@@ -4,6 +4,7 @@ from io import BytesIO
 import pandas as pd
 from openpyxl import Workbook, load_workbook
 
+from audit import RULES_SHEET, drop_log_rows, mark_edits, read_rules, rename_sheet, sheet_rows, stamp, write_rules
 from editor import LOG_SHEET
 from validator import cell_text, is_blank, is_numeric, parse_date
 
@@ -13,11 +14,17 @@ FREQUENCY_SHEET = "Frequencies"
 OTHER_SHEET = "Other_Variables"
 CODEBOOK_SHEET = "Codebook"
 CODEBOOK_COLUMNS = ("Variable", "Code", "Label", "Source_Values")
-# 순서형 변수는 Ordered 열에 Y. 이 열이 없는 예전 파일도 읽을 수 있도록 머리글 확인에는 앞의 4개만 쓴다
-CODEBOOK_WRITE_COLUMNS = (*CODEBOOK_COLUMNS, "Ordered")
+# 순서형 변수는 Ordered 열에 Y, 누가 언제 정했는지는 Set_By·Set_At.
+# 이 열들이 없는 예전 파일도 읽을 수 있도록 머리글 확인에는 앞의 4개만 쓴다
+CODEBOOK_WRITE_COLUMNS = (*CODEBOOK_COLUMNS, "Ordered", "Set_By", "Set_At")
+# 같은 코드 줄인지 비교할 때 쓰는 열 (내용이 같으면 처음 정한 사람을 그대로 둔다)
+CODEBOOK_KEY = (*CODEBOOK_COLUMNS, "Ordered")
 ANALYSIS_SHEET = "Analysis_Data"
+# 받는 파일에서 코드로 바꾸기 전 원본을 보관하는 시트
+ORIGINAL_SHEET = "Original_Data"
+SUMMARY_SHEETS = (CONTINUOUS_SHEET, FREQUENCY_SHEET, OTHER_SHEET)
 # 앱이 만드는 시트. 이 밖의 첫 시트를 원본 데이터 시트로 본다
-GENERATED_SHEETS = {ANALYSIS_SHEET, CODEBOOK_SHEET, LOG_SHEET, CONTINUOUS_SHEET, FREQUENCY_SHEET, OTHER_SHEET}
+GENERATED_SHEETS = {ANALYSIS_SHEET, CODEBOOK_SHEET, LOG_SHEET, RULES_SHEET, *SUMMARY_SHEETS}
 
 
 def read_sheet(file_bytes, sheet):
@@ -236,11 +243,12 @@ def read_labels(file_bytes, sheet):
 def read_codebook(file_bytes):
     book = load_workbook(BytesIO(file_bytes), read_only=True)
     raw_sheet = next((name for name in book.sheetnames if name not in GENERATED_SHEETS), None)
+    rules = read_rules(book)
     if CODEBOOK_SHEET not in book.sheetnames or ANALYSIS_SHEET not in book.sheetnames:
-        return {"codebook": {}, "raw_sheet": raw_sheet}
+        return {"codebook": {}, "raw_sheet": raw_sheet, "rules": rules}
     rows = list(book[CODEBOOK_SHEET].iter_rows(values_only=True))
     if not rows or tuple(rows[0][:len(CODEBOOK_COLUMNS)]) != CODEBOOK_COLUMNS:
-        return {"codebook": {}, "raw_sheet": raw_sheet}
+        return {"codebook": {}, "raw_sheet": raw_sheet, "rules": rules}
 
     codebook = {}
     for row in rows[1:]:
@@ -255,7 +263,7 @@ def read_codebook(file_bytes):
         if ordered == "Y":
             level["ordered"] = True
         codebook.setdefault(str(variable), []).append(level)
-    return {"codebook": codebook, "raw_sheet": raw_sheet}
+    return {"codebook": codebook, "raw_sheet": raw_sheet, "rules": rules}
 
 
 def describe_workbook(file_bytes, sheet, variables, rules=None, exclude_out_of_range=False):
@@ -438,44 +446,37 @@ def write_frame(book, name, frame):
 
 
 # 구간 코드를 더해도 변수 설정에서 정한 코드와 라벨이 사라지지 않도록 합친다
-def merge_codebook(book, rows):
-    kept = []
-    if CODEBOOK_SHEET in book.sheetnames:
-        values = list(book[CODEBOOK_SHEET].values)
-        if values and tuple(values[0][:len(CODEBOOK_COLUMNS)]) == CODEBOOK_COLUMNS:
-            replaced = {row["Variable"] for row in rows}
-            kept = [dict(zip(CODEBOOK_WRITE_COLUMNS, row)) for row in values[1:] if row[0] not in replaced]
-    write_frame(book, CODEBOOK_SHEET, pd.DataFrame(kept + rows, columns=list(CODEBOOK_WRITE_COLUMNS)))
+def merge_codebook(book, rows, author=None):
+    previous = sheet_rows(book, CODEBOOK_SHEET, CODEBOOK_COLUMNS)
+    replaced = {row["Variable"] for row in rows}
+    kept = [row for row in previous if row.get("Variable") not in replaced]
+    write_codebook(book, kept + stamp(rows, previous, CODEBOOK_KEY, author or {}))
 
 
-def export_variables(file_bytes, sheet, variables, plan, include_data=True, rules=None, exclude_out_of_range=False):
-    """include_data=True: 지금 파일에 구간 컬럼과 요약·코드북 시트를 더한 파일
+def write_codebook(book, rows):
+    write_frame(book, CODEBOOK_SHEET, pd.DataFrame(
+        [{column: row.get(column) for column in CODEBOOK_WRITE_COLUMNS} for row in rows],
+        columns=list(CODEBOOK_WRITE_COLUMNS),
+    ))
+
+
+def export_variables(file_bytes, sheet, variables, plan, include_data=True, rules=None, exclude_out_of_range=False,
+                     author=None, raw_sheet=None):
+    """include_data=True: 분석용 파일. 스크리닝이 끝난 데이터는 Analysis_Data, 코드로 바꾸기 전 원본은
+    Original_Data 시트로 두고, 구간 컬럼·코드표·규칙(Rules)과 정한 사람, 수정 셀 표시를 더한다.
     include_data=False: 요약 시트만 담은 파일"""
     df = read_sheet(file_bytes, sheet)
     plan = plan or {}
     errors = validate_plan(df, variables, plan)
     if errors:
         raise ValueError("\n".join(errors))
+    if include_data:
+        return export_data(file_bytes, sheet, df, plan, rules, exclude_out_of_range, author or {}, raw_sheet)
 
     labels = read_labels(file_bytes, sheet)
     continuous, frequencies, other = summary_frames(describe_variables(df, variables, rules, exclude_out_of_range, labels))
-
-    if include_data:
-        book = load_workbook(BytesIO(file_bytes))
-        ws = book[sheet]
-        columns, codebook, _ = build_coding(df, plan, rules, exclude_out_of_range)
-        # pandas의 i번째 행 = 엑셀 i+2행 (1행은 머리글)
-        for name, values in columns.items():
-            col = ws.max_column + 1
-            ws.cell(row=1, column=col, value=name)
-            for i, value in enumerate(values):
-                ws.cell(row=i + 2, column=col, value=value)
-        if codebook:
-            merge_codebook(book, codebook)
-    else:
-        book = Workbook()
-        book.remove(book.active)
-
+    book = Workbook()
+    book.remove(book.active)
     if not continuous.empty:
         write_frame(book, CONTINUOUS_SHEET, continuous)
     if not frequencies.empty:
@@ -489,29 +490,66 @@ def export_variables(file_bytes, sheet, variables, plan, include_data=True, rule
     book.save(buffer)
     return buffer.getvalue()
 
-def export_analysis(file_bytes, sheet, codebook):
+
+def export_data(file_bytes, sheet, df, plan, rules, exclude_out_of_range, author, raw_sheet):
+    book = load_workbook(BytesIO(file_bytes))
+    for name in SUMMARY_SHEETS:  # 예전 버전이 넣었던 요약 시트
+        if name in book.sheetnames:
+            del book[name]
+
+    if sheet == ANALYSIS_SHEET:
+        raw_sheet = raw_sheet or next((name for name in book.sheetnames if name not in GENERATED_SHEETS), None)
+        if raw_sheet:
+            rename_sheet(book, raw_sheet, ORIGINAL_SHEET)
+    else:
+        # 코드를 쓰지 않으면 지금 시트가 곧 분석용 데이터다. 예전에 코드로 바꿨다가 되돌린 흔적은 지운다
+        if ANALYSIS_SHEET in book.sheetnames:
+            del book[ANALYSIS_SHEET]
+            drop_log_rows(book, ANALYSIS_SHEET)
+        if CODEBOOK_SHEET in book.sheetnames:
+            del book[CODEBOOK_SHEET]
+
+    ws = book[sheet]
+    columns, codebook, _ = build_coding(df, plan, rules, exclude_out_of_range)
+    # pandas의 i번째 행 = 엑셀 i+2행 (1행은 머리글)
+    for name, values in columns.items():
+        col = ws.max_column + 1
+        ws.cell(row=1, column=col, value=name)
+        for i, value in enumerate(values):
+            ws.cell(row=i + 2, column=col, value=value)
+    if codebook:
+        merge_codebook(book, codebook, author)
+
+    rename_sheet(book, sheet, ANALYSIS_SHEET)
+    mark_edits(book, ANALYSIS_SHEET, {ANALYSIS_SHEET, ORIGINAL_SHEET})
+    write_rules(book, rules, author)
+
+    buffer = BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+def export_analysis(file_bytes, sheet, codebook, author=None):
     errors = validate_codebook(codebook)
     if not codebook:
         errors.append("코드를 입력한 범주형 변수가 없습니다.")
-    if sheet == ANALYSIS_SHEET:
-        errors.append("원본 데이터 시트를 선택하세요.")
     if errors:
         raise ValueError("\n".join(errors))
 
     df = read_sheet(file_bytes, sheet)
     columns = [str(column) for column in df.columns]
     book = load_workbook(BytesIO(file_bytes))
+    previous = sheet_rows(book, CODEBOOK_SHEET, CODEBOOK_COLUMNS)
+    # 코드 없이 받은 파일은 데이터 시트 이름이 Analysis_Data이므로, 원본 보관용 이름으로 바꾼 뒤 코드를 입힌다
+    if sheet == ANALYSIS_SHEET:
+        rename_sheet(book, ANALYSIS_SHEET, ORIGINAL_SHEET)
+        sheet = ORIGINAL_SHEET
     if ANALYSIS_SHEET in book.sheetnames:
         del book[ANALYSIS_SHEET]
     ws = book.copy_worksheet(book[sheet])
     ws.title = ANALYSIS_SHEET
 
     # 다시 만들면 Analysis_Data에서 고친 값이 사라지므로 그 수정 기록도 지운다
-    if LOG_SHEET in book.sheetnames:
-        log = book[LOG_SHEET]
-        for row in range(log.max_row, 1, -1):
-            if log.cell(row=row, column=2).value == ANALYSIS_SHEET:
-                log.delete_rows(row)
+    drop_log_rows(book, ANALYSIS_SHEET)
 
     rows = []
     for column, levels in codebook.items():
@@ -527,7 +565,7 @@ def export_analysis(file_bytes, sheet, codebook):
                 "Source_Values": ", ".join(level["sources"]),
                 "Ordered": ordered,
             })
-    write_frame(book, CODEBOOK_SHEET, pd.DataFrame(rows, columns=list(CODEBOOK_WRITE_COLUMNS)))
+    write_codebook(book, stamp(rows, previous, CODEBOOK_KEY, author or {}))
 
     buffer = BytesIO()
     book.save(buffer)

@@ -16,6 +16,13 @@ export interface EditAuthor {
   fileName: string;
 }
 
+// 받는 파일의 Rules·Codebook 시트에 남길 정한 사람 (시각은 엔진이 지금 시각으로 채운다)
+export interface ExportAuthor {
+  by: string;
+  // 코드로 바꾼 파일의 원본 시트 이름 (받는 파일에서 Original_Data로 바뀐다)
+  rawSheet?: string;
+}
+
 // 화면은 이 인터페이스만 사용한다. 나중에 NAS 서버(API) 방식으로 바꾸면 구현만 교체하면 된다.
 export interface ScreeningEngine {
   previewRecode(
@@ -35,7 +42,7 @@ export interface ScreeningEngine {
     rules: Rules,
     excludeOutOfRange: boolean,
   ): Promise<VariableStats[]>;
-  // includeData: 원본 + 새 코드 컬럼 + 요약 시트 / false: 요약 시트만
+  // includeData: 분석용 파일 (Analysis_Data + 원본·코드표·규칙·수정 기록) / false: 요약 시트만
   exportVariables(
     data: ArrayBuffer,
     sheet: string,
@@ -44,6 +51,7 @@ export interface ScreeningEngine {
     includeData: boolean,
     rules: Rules,
     excludeOutOfRange: boolean,
+    author?: ExportAuthor,
   ): Promise<ArrayBuffer>;
   validateRules(rules: Rules): Promise<string[]>;
   screen(
@@ -59,18 +67,19 @@ export interface ScreeningEngine {
     // Change_Log에 남길 작업자 이름과 수정할 때 열려 있던 파일 이름
     author: EditAuthor,
   ): Promise<ArrayBuffer>;
-  // ScreeningEngine 인터페이스
+  // 원본 시트를 코드로 바꾼 Analysis_Data와 Codebook 시트를 만든다 (by: 코드를 정한 사람)
   exportAnalysis(
     data: ArrayBuffer,
     sheet: string,
     codebook: Codebook,
+    by: string,
   ): Promise<ArrayBuffer>;
   // sheet: R이 읽을 시트 (없으면 Analysis_Data)
   rScript(fileName: string, codebook: Codebook, sheet?: string): Promise<string>;
-  // 분석용 엑셀의 Codebook 시트와 원본 데이터 시트 이름 (코드북이 없으면 빈 객체)
+  // 분석용 엑셀의 Codebook·Rules 시트와 원본 데이터 시트 이름 (없으면 빈 객체)
   readCodebook(
     data: ArrayBuffer,
-  ): Promise<{ codebook: Codebook; raw_sheet: string | null }>;
+  ): Promise<{ codebook: Codebook; raw_sheet: string | null; rules: Rules }>;
 }
 
 export type EngineStatus =
@@ -174,6 +183,7 @@ export function createPyodideEngine(
       includeData,
       rules,
       excludeOutOfRange,
+      author,
     ) =>
       toArrayBuffer(
         await request<Uint8Array>({
@@ -185,6 +195,8 @@ export function createPyodideEngine(
           includeData,
           rules,
           excludeOutOfRange,
+          author: { by: author?.by ?? "", at: localTimestamp(new Date()) },
+          rawSheet: author?.rawSheet ?? "",
         }),
       ),
     validateRules: (rules) => request({ type: "validateRules", rules }),
@@ -202,13 +214,14 @@ export function createPyodideEngine(
       });
       return toArrayBuffer(edited);
     },
-    exportAnalysis: async (data, sheet, codebook) =>
+    exportAnalysis: async (data, sheet, codebook, by) =>
       toArrayBuffer(
         await request<Uint8Array>({
           type: "exportAnalysis",
           data: copy(data),
           sheet,
           codebook,
+          author: { by, at: localTimestamp(new Date()) },
         }),
       ),
     rScript: (fileName, codebook, sheet) =>

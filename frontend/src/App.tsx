@@ -282,6 +282,8 @@ function Workbench({ initial }: { initial: Workspace }) {
           ready={status.state === "ready" && !screening.busy}
           dataFile={dataFile}
           onDataFile={setDataFile}
+          draft={draft}
+          onDraft={updateDraft}
         />
       </section>
 
@@ -296,6 +298,7 @@ function Workbench({ initial }: { initial: Workspace }) {
             draft={draft}
             onDraft={updateDraft}
             onNext={() => go("rules")}
+            worker={worker}
           />
         </div>
         <div hidden={tab !== "screening"}>
@@ -333,6 +336,7 @@ function Workbench({ initial }: { initial: Workspace }) {
             onGoToSetup={() => go("setup")}
             pendingEdits={screening.pending}
             onGoToScreening={() => go("screening")}
+            worker={worker}
           />
         </div>
       </main>

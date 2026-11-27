@@ -27,6 +27,7 @@ import { saveWorkspace, savedWorkspace, setupKey } from "../workspace";
 
 const TYPES = Object.keys(TYPE_LABELS) as VariableType[];
 const ANALYSIS_SHEET = "Analysis_Data";
+const ORIGINAL_SHEET = "Original_Data";
 
 interface Props {
   engine: ScreeningEngine;
@@ -37,6 +38,8 @@ interface Props {
   draft: RulesDraft;
   onDraft: (draft: RulesDraft) => void;
   onNext: () => void;
+  // Codebook 시트에 남길 코드를 정한 사람
+  worker: string;
 }
 
 export default function VariableSetupPage({
@@ -47,6 +50,7 @@ export default function VariableSetupPage({
   draft,
   onDraft,
   onNext,
+  worker,
 }: Props) {
   return (
     <div className="stack">
@@ -70,6 +74,7 @@ export default function VariableSetupPage({
           draft={draft}
           onDraft={onDraft}
           onNext={onNext}
+          worker={worker}
         />
       )}
     </div>
@@ -85,7 +90,11 @@ function Setup({
   draft,
   onDraft,
   onNext,
-}: Pick<Props, "engine" | "onDataFile" | "draft" | "onDraft" | "onNext"> & {
+  worker,
+}: Pick<
+  Props,
+  "engine" | "onDataFile" | "draft" | "onDraft" | "onNext" | "worker"
+> & {
   dataFile: DataFile;
 }) {
   const profiles = dataFile.info.columns;
@@ -203,6 +212,12 @@ function Setup({
       onNext();
       return;
     }
+    if (!worker.trim()) {
+      setExportError(
+        "화면 오른쪽 위의 [작업자]에 이름을 입력해야 코드로 바꿀 수 있습니다. 코드표에 누가 정했는지 남습니다.",
+      );
+      return;
+    }
     setExporting(true);
     setExportError("");
     try {
@@ -210,6 +225,7 @@ function Setup({
         dataFile.bytes,
         dataFile.info.sheet,
         codebook,
+        worker.trim(),
       );
       onDataFile({
         ...dataFile,
@@ -220,7 +236,11 @@ function Setup({
           profiles.map((p) => [p.column, typeOf(p)]),
         ),
         codebook,
-        rawSheet: dataFile.info.sheet,
+        // 코드 없이 받은 파일을 다시 열었으면 그 시트가 원본 보관용 이름으로 바뀐다
+        rawSheet:
+          dataFile.info.sheet === ANALYSIS_SHEET
+            ? ORIGINAL_SHEET
+            : dataFile.info.sheet,
       });
       onNext();
     } catch (e) {

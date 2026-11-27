@@ -59,7 +59,8 @@ def test_describe_continuous_matches_pandas_and_excludes_non_numbers():
 
 def test_export_adds_coded_columns_codebook_and_keeps_other_sheets():
     book = load_workbook(BytesIO(export_variables(workbook(), "Data", VARIABLES, PLAN)))
-    ws = book["Data"]
+    # 코드로 바꾸지 않았으면 지금 시트가 곧 분석용 데이터다
+    ws = book["Analysis_Data"]
     header = [cell.value for cell in ws[1]]
     assert header == ["ID", "Age", "Sex", "Visit_Date", "Age_grp"]
 
@@ -69,13 +70,14 @@ def test_export_adds_coded_columns_codebook_and_keeps_other_sheets():
 
     assert book["Other"]["A1"].value == "unchanged"
     codebook = [[c.value for c in row] for row in book["Codebook"].iter_rows(min_row=2)]
-    assert ["Age_grp", 2, "40 이상 65 미만", "Age 구간", "Y"] in codebook
-    assert {"Continuous_Summary", "Frequencies"} <= set(book.sheetnames)
+    assert ["Age_grp", 2, "40 이상 65 미만", "Age 구간", "Y", None, None] in codebook
+    # 요약 시트는 분석용 파일에 넣지 않는다 ([요약표만 받기]로 따로 받는다)
+    assert book.sheetnames == ["Analysis_Data", "Other", "Codebook"]
 
 
 def test_right_closed_bins():
     plan = {"bins": [{**PLAN["bins"][0], "right_closed": True}]}
-    ws = load_workbook(BytesIO(export_variables(workbook(), "Data", VARIABLES, plan)))["Data"]
+    ws = load_workbook(BytesIO(export_variables(workbook(), "Data", VARIABLES, plan)))["Analysis_Data"]
     assert [ws.cell(row=r, column=5).value for r in range(2, 9)] == [1, 1, 2, 2, None, None, 3]
 
 
@@ -105,7 +107,7 @@ def test_rule_ranges_are_counted_and_optionally_excluded():
     assert (age["excluded"], age["valid"], age["max"]) == (True, 4, 65)
 
     # 범위 밖 값을 뺐으면 구간 코드도 빈칸
-    ws = load_workbook(BytesIO(export_variables(workbook(), "Data", VARIABLES, PLAN, True, RULES, True)))["Data"]
+    ws = load_workbook(BytesIO(export_variables(workbook(), "Data", VARIABLES, PLAN, True, RULES, True)))["Analysis_Data"]
     assert [ws.cell(row=r, column=5).value for r in range(2, 9)] == [1, 2, 2, 3, None, None, None]
 
 
@@ -147,7 +149,10 @@ def test_export_analysis_adds_coded_sheet_and_keeps_raw():
     assert book.sheetnames == ["Data", "Other", "Analysis_Data", "Codebook"]
     assert [row[0].value for row in book["Data"]["C2:C8"]] == ["M", "F", "M", " M", "F", None, "M"]
     assert [row[0].value for row in book["Analysis_Data"]["C2:C8"]] == [1, 0, 1, 1, 0, None, 1]
-    assert list(book["Codebook"].values)[1:] == [("Sex", 0, "여", "F", None), ("Sex", 1, "남", "M,  M", None)]
+    assert list(book["Codebook"].values)[1:] == [
+        ("Sex", 0, "여", "F", None, None, None),
+        ("Sex", 1, "남", "M,  M", None, None, None),
+    ]
 
 
 def test_export_analysis_can_run_again_on_its_output():
@@ -225,14 +230,16 @@ def test_summary_shows_labels_and_export_keeps_codebook():
 
     plan = {"bins": PLAN["bins"]}
     book = load_workbook(BytesIO(export_variables(coded, "Analysis_Data", VARIABLES, plan)))
-    rows = list(book["Codebook"].values)
+    rows = [row[:5] for row in book["Codebook"].values]
     assert rows[0] == ("Variable", "Code", "Label", "Source_Values", "Ordered")
     assert ("Sex", 1, "남", "M,  M", None) in rows
     assert ("Age_grp", 2, "40 이상 65 미만", "Age 구간", "Y") in rows
     assert [cell.value for cell in book["Analysis_Data"][1]][-1] == "Age_grp"
-    assert [cell.value for cell in book["Data"][1]][-1] == "Visit_Date"
+    # 코드로 바꾸기 전 원본은 Original_Data로 보관한다
+    assert [cell.value for cell in book["Original_Data"][1]][-1] == "Visit_Date"
 
-    frequencies = list(book["Frequencies"].values)
+    summary = load_workbook(BytesIO(export_variables(coded, "Analysis_Data", VARIABLES, plan, include_data=False)))
+    frequencies = list(summary["Frequencies"].values)
     assert frequencies[0][:3] == ("Variable", "Value", "Label")
     assert ("Sex", "1", "남") in [row[:3] for row in frequencies]
 
@@ -265,7 +272,7 @@ def test_codebook_includes_bins_and_ignores_plain_files():
     with_bins = export_variables(coded, "Analysis_Data", VARIABLES, {"bins": PLAN["bins"]})
 
     found = read_codebook(with_bins)
-    assert found["raw_sheet"] == "Data"
+    assert found["raw_sheet"] == "Original_Data"
     assert [level["label"] for level in found["codebook"]["Age_grp"]] == ["40 미만", "40 이상 65 미만", "65 이상"]
     assert read_codebook(workbook())["codebook"] == {}
 
@@ -285,7 +292,7 @@ def test_ordered_categories_are_saved_read_and_used_in_r():
     book.save(output)
 
     coded = export_analysis(output.getvalue(), "Data", codebook)
-    rows = list(load_workbook(BytesIO(coded))["Codebook"].values)
+    rows = [row[:5] for row in load_workbook(BytesIO(coded))["Codebook"].values]
     assert rows[0] == ("Variable", "Code", "Label", "Source_Values", "Ordered")
     assert ("Edu", 0, "학사", "학사", "Y") in rows
     assert ("Sex", 1, "남", "M,  M", None) in rows
@@ -305,9 +312,9 @@ def test_bins_are_ordered_and_old_codebooks_still_load():
     found = read_codebook(with_bins)["codebook"]
     assert all(level.get("ordered") for level in found["Age_grp"])
 
-    # Ordered 열이 없던 예전 Codebook 시트
+    # Ordered 열(과 정한 사람 열)이 없던 예전 Codebook 시트
     book = load_workbook(BytesIO(coded))
-    book["Codebook"].delete_cols(5)
+    book["Codebook"].delete_cols(5, 3)
     old = BytesIO()
     book.save(old)
     assert {level["code"] for level in read_codebook(old.getvalue())["codebook"]["Sex"]} == {0, 1}

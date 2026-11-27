@@ -6,6 +6,7 @@ import inspectorSource from "../../../backend/src/inspector.py?raw";
 import screeningSource from "../../../backend/src/screening.py?raw";
 import editorSource from "../../../backend/src/editor.py?raw";
 import variablesSource from "../../../backend/src/variables.py?raw";
+import auditSource from "../../../backend/src/audit.py?raw";
 import webApiSource from "./web_api.py?raw";
 import type { WorkerRequest, WorkerResponse } from "./protocol";
 
@@ -15,6 +16,7 @@ const PYTHON_MODULES: Record<string, string> = {
   inspector: inspectorSource,
   screening: screeningSource,
   editor: editorSource,
+  audit: auditSource,
   variables: variablesSource,
   web_api: webApiSource,
 };
@@ -106,6 +108,8 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
           request.includeData,
           JSON.stringify(request.rules),
           request.excludeOutOfRange,
+          JSON.stringify(request.author),
+          request.rawSheet,
         );
         post({ type: "result", id: request.id, value: file }, [
           file.buffer as ArrayBuffer,
@@ -189,6 +193,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
           request.data,
           request.sheet,
           JSON.stringify(request.codebook),
+          JSON.stringify(request.author),
         );
         post({ type: "result", id: request.id, value: file }, [
           file.buffer as ArrayBuffer,
