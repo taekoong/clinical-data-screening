@@ -403,14 +403,13 @@ def summary_frames(stats):
         for s in stats if s["type"] == "continuous"
     ]
     frequencies = []
-    labeled = any("label" in level for s in stats if s["type"] == "categorical" for level in s["levels"])
     for s in stats:
         if s["type"] != "categorical":
             continue
+        # 코드로 바꾼 값은 라벨로 보여 주고, 코드가 없는 값(오류값 등)은 원래 값 그대로 둔다
         frequencies += [
             {
-                "Variable": s["column"], "Value": level["value"],
-                **({"Label": level.get("label")} if labeled else {}),
+                "Variable": s["column"], "Value": level.get("label") or level["value"],
                 "Count": level["count"], "Percent": level["percent"],
             }
             for level in s["levels"]

@@ -240,8 +240,11 @@ def test_summary_shows_labels_and_export_keeps_codebook():
 
     summary = load_workbook(BytesIO(export_variables(coded, "Analysis_Data", VARIABLES, plan, include_data=False)))
     frequencies = list(summary["Frequencies"].values)
-    assert frequencies[0][:3] == ("Variable", "Value", "Label")
-    assert ("Sex", "1", "남") in [row[:3] for row in frequencies]
+    # 빈도표에는 코드 대신 라벨만 나온다
+    assert frequencies[0] == ("Variable", "Value", "Count", "Percent")
+    values = [row[:2] for row in frequencies]
+    assert ("Sex", "남") in values
+    assert ("Sex", "1") not in values
 
 
 def test_unknown_code_has_no_label():
