@@ -10,7 +10,7 @@ import pytest
 BASE_DIR = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(BASE_DIR / "backend" / "src"))
 
-from openpyxl import load_workbook  # noqa: E402
+from openpyxl import Workbook, load_workbook  # noqa: E402
 
 from editor import LOG_SHEET, apply_edits, convert_value  # noqa: E402
 from inspector import inspect_workbook  # noqa: E402
@@ -179,3 +179,30 @@ def test_old_log_gets_new_columns_added():
     assert rows[0][-3:] == ("Changed_By", "File", "Reason")
     assert rows[1][7:] == (None, None, None)
     assert rows[2][-3:] == ("홍길동", "a.xlsx", "오타")
+
+
+def date_workbook():
+    book = Workbook()
+    ws = book.active
+    ws.title = "Data"
+    ws.append(["ID", "Visit_Date", "Notes"])
+    ws.append(["001", datetime(2026, 1, 5), "메모"])
+    ws.append(["002", "2026-13-02", None])  # 날짜 열 안의 틀린 글자
+    ws.append(["003", datetime(2026, 2, 1), None])
+    output = BytesIO()
+    book.save(output)
+    return output.getvalue()
+
+
+def test_fixed_text_in_date_column_is_saved_as_date():
+    edits = [{"cell": "B3", "value": "2025-12-02"}, {"cell": "C2", "value": "2025-12-02"}]
+    book = load_workbook(BytesIO(apply_edits(date_workbook(), "Data", edits)))
+    cell = book["Data"]["B3"]
+
+    assert cell.value == datetime(2025, 12, 2)
+    assert cell.number_format == "yyyy-mm-dd"
+    # 날짜 열이 아니면 입력한 글자 그대로
+    assert book["Data"]["C2"].value == "2025-12-02"
+    # 수정 기록에는 시각 없이 남긴다
+    log = list(book[LOG_SHEET].values)
+    assert log[1][4:6] == ("2026-13-02", "2025-12-02")
