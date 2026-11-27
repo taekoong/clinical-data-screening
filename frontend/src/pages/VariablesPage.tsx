@@ -10,13 +10,7 @@ import {
 import type { DataFile, RulesDraft } from "../App";
 import ValueText from "../components/ValueText";
 import type { ScreeningEngine } from "../engine/engine";
-import {
-  analysisFileName,
-  downloadBlob,
-  errorText,
-  fileStem,
-  readJsonFile,
-} from "../files";
+import { analysisFileName, downloadBlob, errorText, fileStem } from "../files";
 import { countRules, formToRules } from "../rulesForm";
 import type {
   CategoricalStats,
@@ -35,15 +29,12 @@ import {
   buildPlan,
   emptyBin,
   inferredType,
-  isVariablesFile,
   parseCuts,
   selectedByDefault,
-  settingsFromFile,
   TYPE_HELP,
   TYPE_LABELS,
   type BinSetting,
   type BinSettings,
-  type VariablesFile,
 } from "../variablesPlan";
 import { saveWorkspace, savedWorkspace, summaryKey } from "../workspace";
 
@@ -55,7 +46,6 @@ interface Props {
   engine: ScreeningEngine;
   ready: boolean;
   dataFile: DataFile | null;
-  onDataFile: (file: DataFile | null) => void;
   // 허용 범위는 검사 규칙 단계와 같은 값이다
   draft: RulesDraft;
   onGoToSetup: () => void;
@@ -70,7 +60,6 @@ export default function VariablesPage({
   engine,
   ready,
   dataFile,
-  onDataFile,
   draft,
   onGoToSetup,
   pendingEdits,
@@ -99,7 +88,6 @@ export default function VariablesPage({
         engine={engine}
         ready={ready}
         dataFile={dataFile}
-        onDataFile={onDataFile}
         draft={draft}
         onGoToSetup={onGoToSetup}
         pendingEdits={pendingEdits}
@@ -122,7 +110,6 @@ function Variables({
   engine,
   ready,
   dataFile,
-  onDataFile,
   draft,
   onGoToSetup,
   pendingEdits,
@@ -155,7 +142,6 @@ function Variables({
   const [bins, setBins] = useState<BinSettings>(saved?.bins ?? {});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [excludeOutOfRange, setExcludeOutOfRange] = useState(
     saved?.excludeOutOfRange ?? false,
   );
@@ -393,47 +379,6 @@ function Variables({
     }
   }
 
-  function saveSettings() {
-    const file: VariablesFile = {
-      variables,
-      bins: check.plan.bins,
-    };
-    const blob = new Blob([JSON.stringify(file, null, 2)], {
-      type: "application/json",
-    });
-    downloadBlob(blob, `${fileStem(dataFile.name)}_variables.json`);
-  }
-
-  async function loadSettings(file: File | undefined) {
-    if (!file) return;
-    setError("");
-    setNotice("");
-    try {
-      const value = await readJsonFile(file);
-      if (!isVariablesFile(value))
-        throw new Error("변수 설정 파일 형식이 아닙니다.");
-      const known = new Set(profiles.map((p) => p.column));
-      const missing = Object.keys(value.variables).filter((c) => !known.has(c));
-      const types = Object.fromEntries(
-        Object.entries(value.variables).filter(([c]) => known.has(c)),
-      );
-      onDataFile({
-        ...dataFile,
-        variableTypes: { ...dataFile.variableTypes, ...types },
-      });
-      setSelected(new Set(Object.keys(types)));
-      setBins(settingsFromFile(value).bins);
-      setNotice(
-        `설정을 불러왔습니다.` +
-          (missing.length
-            ? ` 데이터에 없는 변수는 건너뜁니다: ${missing.join(", ")}`
-            : ""),
-      );
-    } catch (e) {
-      setError(`설정 파일을 읽지 못했습니다. (${errorText(e)})`);
-    }
-  }
-
   const canExport = stats.length > 0 && waiting === 0 && !busy;
 
   return (
@@ -625,11 +570,6 @@ function Variables({
             </button>
           </div>
         )}
-        <p className="muted">
-          요약표에는 체크한 {selected.size}개 변수가 들어갑니다
-          {waiting > 0 && computing ? ` (${waiting}개 계산 중…)` : ""}. 결측과
-          숫자가 아닌 값은 계산에서 빠집니다.
-        </p>
 
         {/* 최종 결과물 두 개를 위에 묶고, 받을 파일 이름과 내용을 함께 보여 준다 */}
         <h3 className="download-title">
@@ -644,8 +584,8 @@ function Variables({
             <strong>분석용 데이터 (엑셀)</strong>
             <span className="muted small">
               {[
-                "Analysis_Data(스크리닝 끝난 데이터, 고친 셀은 노란색·메모)",
-                dataFile.codebook && "Original_Data(원본)",
+                "스크리닝 데이터(Analysis_Data)",
+                dataFile.codebook && "원본(Original_Data)",
                 (dataFile.codebook || check.plan.bins.length > 0) &&
                   "Codebook(코드·라벨)",
                 ruleCount > 0 && "Rules(규칙)",
@@ -654,8 +594,10 @@ function Variables({
                   "Change_Log(수정 기록)",
               ]
                 .filter(Boolean)
-                .join(" + ")}
-              . 규칙과 코드에는 정한 사람이 함께 남습니다.
+                .join(", ")}
+            </span>
+            <span className="muted small">
+              {ruleCount > 0 && `규칙 ${ruleCount}개 적용`}
             </span>
             <span className="mono small">{dataFileName}</span>
             <button
@@ -702,37 +644,6 @@ function Variables({
           </span>
         </div>
 
-        <details className="small">
-          <summary className="muted">변수 유형·구간 설정 저장/불러오기</summary>
-          <div className="picker settings-row">
-            <button
-              className="button button-ghost"
-              onClick={saveSettings}
-              disabled={!canExport || check.errors.length > 0}
-            >
-              설정 저장
-            </button>
-            <label className="button button-ghost">
-              설정 불러오기
-              <input
-                type="file"
-                accept=".json,application/json"
-                hidden
-                onChange={(e) => {
-                  loadSettings(e.target.files?.[0]);
-                  e.target.value = "";
-                }}
-              />
-            </label>
-            <span className="muted">
-              같은 양식의 다른 파일에 변수 유형과 구간 기준값을 다시 쓸 때
-              사용합니다 ({stem}_variables.json). 범주 코드·라벨은 엑셀의
-              코드표(Codebook) 시트에 들어 있고 여기서는 저장하지 않습니다.
-            </span>
-          </div>
-        </details>
-
-        {notice && <p className="message message-ok">{notice}</p>}
         {check.errors.length > 0 && (
           <div className="message message-error">
             <strong>코딩 설정을 확인하세요.</strong>

@@ -1,5 +1,4 @@
 import type {
-  BinPlan,
   Codebook,
   CodingPlan,
   ColumnProfile,
@@ -17,12 +16,6 @@ export interface BinSetting {
 }
 
 export type BinSettings = Record<string, BinSetting>;
-
-// 저장하는 설정 파일 모양. Python export_variables에 그대로 넘기는 값과 같다
-export interface VariablesFile {
-  variables: Record<string, VariableType>;
-  bins: BinPlan[];
-}
 
 export const TYPE_LABELS: Record<VariableType, string> = {
   continuous: "연속형",
@@ -173,30 +166,6 @@ export function buildPlan(
   }
 
   return { plan, errors, warnings };
-}
-
-// 저장한 설정 파일을 화면 입력값으로 되돌린다
-export function settingsFromFile(file: VariablesFile) {
-  const bins: BinSettings = {};
-  for (const b of file.bins ?? []) {
-    bins[b.column] = {
-      cuts: b.cuts.join(", "),
-      rightClosed: b.right_closed,
-      newColumn: b.new_column,
-      codes: Object.fromEntries(b.codes.map((c, i) => [i, String(c)])),
-    };
-  }
-  return { bins };
-}
-
-export function isVariablesFile(value: unknown): value is VariablesFile {
-  const v = value as VariablesFile;
-  return (
-    !!v &&
-    typeof v === "object" &&
-    typeof v.variables === "object" &&
-    v.variables !== null
-  );
 }
 
 // 코드 값의 라벨. 코드북에 없는 값이면 undefined

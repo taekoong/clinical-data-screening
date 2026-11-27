@@ -332,7 +332,6 @@ function Workbench({ initial }: { initial: Workspace }) {
             engine={engine}
             ready={status.state === "ready"}
             dataFile={dataFile}
-            onDataFile={setDataFile}
             draft={draft}
             onGoToSetup={() => go("setup")}
             pendingEdits={screening.pending}
