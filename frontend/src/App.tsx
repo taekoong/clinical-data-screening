@@ -313,6 +313,7 @@ function Workbench({ initial }: { initial: Workspace }) {
             onGoToExport={() => go("summary")}
             worker={worker}
             onStatus={setScreening}
+            active={tab === "screening"}
           />
         </div>
         <div hidden={tab !== "rules"}>

@@ -38,6 +38,8 @@ interface Props {
   worker: string;
   // 단계 표시줄에 보여 줄 진행 상태
   onStatus: (status: ScreeningStatus) => void;
+  // 스크리닝 단계가 화면에 열려 있는지 (열릴 때 규칙이 바뀌었으면 다시 검사한다)
+  active: boolean;
 }
 
 export interface ScreeningStatus {
@@ -51,6 +53,8 @@ export interface ScreeningStatus {
 interface Run {
   file: DataFile;
   result: ScreeningResult;
+  // 이 검사에 쓴 규칙 (지금 규칙과 다르면 다시 검사한다)
+  rulesKey: string;
 }
 
 // 셀 주소 → 고친 값
@@ -67,6 +71,7 @@ export default function ScreeningPage({
   onGoToExport,
   worker,
   onStatus,
+  active,
 }: Props) {
   // 새로고침 전에 고치던 값 (같은 파일일 때만 이어서 쓴다)
   const [restored] = useState(() => {
@@ -128,7 +133,49 @@ export default function ScreeningPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, dataFile]);
 
+  // 규칙을 고치거나 데이터가 바뀐 뒤 스크리닝 단계로 오면 자동으로 다시 검사한다.
+  // 반영하지 않은 수정이 있으면 사라지지 않도록 자동으로 돌리지 않고 안내만 한다.
+  const rulesKey = JSON.stringify(useRules && ruleCount ? rules : null);
+  const stale =
+    !!dataFile &&
+    (!run ||
+      run.file.bytes !== dataFile.bytes ||
+      run.file.info.sheet !== dataFile.info.sheet ||
+      run.rulesKey !== rulesKey);
+  // 같은 데이터·규칙으로 이미 시도했으면 (규칙 입력 오류 등) 다시 돌리지 않는다
+  const autoTried = useRef<{
+    bytes: ArrayBuffer;
+    sheet: string;
+    rulesKey: string;
+  } | null>(null);
+  const blocked = running || recoding || applying || pendingCount > 0;
+  useEffect(() => {
+    if (!active || !ready || !dataFile || !stale || blocked) return;
+    if (resumeRun.current) return;
+    const tried = autoTried.current;
+    if (
+      tried &&
+      tried.bytes === dataFile.bytes &&
+      tried.sheet === dataFile.info.sheet &&
+      tried.rulesKey === rulesKey
+    )
+      return;
+    const timer = setTimeout(() => {
+      autoTried.current = {
+        bytes: dataFile.bytes,
+        sheet: dataFile.info.sheet,
+        rulesKey,
+      };
+      setEditError("");
+      screen(dataFile);
+    }, 0);
+    return () => clearTimeout(timer);
+    // screen은 매 렌더마다 새로 만들어지므로 넣지 않는다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, ready, dataFile, stale, blocked, rulesKey]);
+
   async function screen(file: DataFile) {
+    const usedRules = rulesKey;
     setRunning(true);
     setErrors([]);
     try {
@@ -142,7 +189,8 @@ export default function ScreeningPage({
         useRules && ruleCount ? rules : null,
         file.info.sheet,
       );
-      if (outcome.ok) setRun({ file, result: outcome.result });
+      if (outcome.ok)
+        setRun({ file, result: outcome.result, rulesKey: usedRules });
       else setErrors(outcome.ruleErrors);
     } catch (e) {
       setErrors([`검사 중 오류가 발생했습니다: ${errorText(e)}`]);
@@ -231,7 +279,7 @@ export default function ScreeningPage({
       };
 
       onDataFile(file);
-      setRun({ file, result: run.result });
+      setRun({ file, result: run.result, rulesKey: run.rulesKey });
 
       await screen(file);
       clearEdits();
@@ -303,6 +351,15 @@ export default function ScreeningPage({
           데이터가 바뀌었습니다. [스크리닝 실행]을 다시 눌러 주세요.
         </p>
       )}
+      {run &&
+        dataFile?.bytes === run.file.bytes &&
+        run.rulesKey !== rulesKey &&
+        pendingCount > 0 && (
+          <p className="message message-warning">
+            검사한 뒤에 규칙이 바뀌었습니다. 고친 셀을 [반영하기]하면 바뀐
+            규칙으로 다시 검사합니다.
+          </p>
+        )}
       {run && (!dataFile || dataFile.bytes === run.file.bytes) && (
         <Results
           run={run}
