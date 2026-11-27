@@ -509,6 +509,26 @@ td.value mark.mark-space {
   background: var(--accent-soft);
 }
 
+/* 반영 전 수정이 있으면 노란 줄로 바꾸고, 표를 내려 봐도 화면 위에 붙어 있게 한다 */
+.edit-bar-pending {
+  position: sticky;
+  top: 8px;
+  z-index: 15;
+  background: var(--review-soft);
+  border: 1px solid var(--review);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 8%);
+}
+
+.pending-count {
+  flex: none;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--review);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
 .edit-cell {
   display: flex;
   align-items: center;

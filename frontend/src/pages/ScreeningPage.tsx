@@ -458,14 +458,19 @@ function Results({
       </div>
 
       {(pendingCount > 0 || editedCells > 0) && (
-        <div className="edit-bar">
+        <div
+          className={`edit-bar ${pendingCount > 0 ? "edit-bar-pending" : ""}`}
+        >
+          {pendingCount > 0 && (
+            <span className="pending-count">반영 전 {pendingCount}건</span>
+          )}
           <span className="grow">
             {pendingCount > 0
-              ? `고친 셀 ${pendingCount}개가 아직 반영되지 않았습니다.`
+              ? "고친 셀이 아직 파일에 들어가지 않았습니다."
               : `이 파일에 수정 ${editedCells}건이 반영되어 있습니다.`}{" "}
             <span className="muted">
               {pendingCount > 0
-                ? "[반영하고 다시 검사]를 눌러야 파일에 들어갑니다."
+                ? "[반영하기]를 누르면 파일에 넣고 다시 검사합니다."
                 : "④ 내보내기에서 받는 파일의 Change_Log 시트에 수정 전·후 값이 기록됩니다."}
             </span>
           </span>
@@ -478,8 +483,12 @@ function Results({
               >
                 수정 취소
               </button>
-              <button className="button" onClick={onApply} disabled={busy}>
-                {busy ? "반영하는 중…" : "반영하고 다시 검사"}
+              <button
+                className="button button-primary"
+                onClick={onApply}
+                disabled={busy}
+              >
+                {busy ? "반영하는 중…" : "반영하기"}
               </button>
             </>
           )}

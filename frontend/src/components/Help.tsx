@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-// 화면에는 한 줄만 두고, 자세한 설명은 ? 를 눌렀을 때만 보여 준다
 export default function Help({
   children,
   label = "도움말",
@@ -9,7 +8,6 @@ export default function Help({
   label?: string;
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
-  // 말풍선이 화면 밖으로 나가지 않도록 ? 위치에 맞춰 옆으로 옮긴다
   const [offset, setOffset] = useState(-8);
 
   function onToggle() {
@@ -22,7 +20,6 @@ export default function Help({
     setOffset(start - left);
   }
 
-  // 바깥을 누르거나 Esc를 누르면 닫는다
   useEffect(() => {
     function close(event: MouseEvent | KeyboardEvent) {
       const details = ref.current;
