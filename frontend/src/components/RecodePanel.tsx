@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { DataFile } from "../App";
 import type { ScreeningEngine } from "../engine/engine";
 import type { RecodePreview } from "../types";
+import Help from "./Help";
 import { downloadBlob, errorText, fileStem } from "../files";
 
 interface Props {
@@ -110,9 +111,12 @@ export default function RecodePanel({ file, engine, disabled, pendingEdits, onBu
         <button className="button button-ghost" onClick={onClose} disabled={busy}>닫기</button>
       </div>
       <p className="muted">
-        기존 값과 정확히 일치하는 셀만 변경합니다. 대소문자와 공백을 구분하며,
-        변경값은 텍스트로 저장합니다. 원본 파일은 유지됩니다.
-        표의 행 필터와 관계없이 이 시트의 선택한 열 전체에 적용됩니다.
+        이 열에서 기존 값과 똑같은 셀을 모두 새 값으로 바꿉니다.
+        <Help>
+          대소문자와 공백까지 같아야 바뀌고, 새 값은 텍스트로 저장됩니다. 표의
+          필터와 관계없이 이 시트의 열 전체에 적용되며, 올린 원본 파일은
+          바뀌지 않습니다.
+        </Help>
       </p>
       {pendingEdits && <p className="message message-warning">셀 수정 사항을 먼저 반영하거나 취소하세요.</p>}
       {!validColumn && <p className="muted">이 열을 일괄 변경하려면 [변수 설정] 단계에서 이 변수를 범주형으로 지정하세요.</p>}

@@ -1133,3 +1133,63 @@ table.variable-list tr.active td:first-child {
 .reason-input {
   width: 160px;
 }
+
+/* ? 도움말: 누르면 설명이 말풍선으로 열린다 */
+.help {
+  display: inline-block;
+  position: relative;
+  vertical-align: middle;
+  margin-left: 6px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.help summary {
+  list-style: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+}
+
+.help summary::-webkit-details-marker {
+  display: none;
+}
+
+.help[open] summary,
+.help summary:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.help-body {
+  position: absolute;
+  z-index: 30;
+  top: 24px;
+  width: min(340px, calc(100vw - 48px));
+  padding: 10px 12px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+  line-height: 1.55;
+  white-space: normal;
+  text-align: left;
+}
+
+.help-body p {
+  margin: 0;
+}
+
+.help-body p + p {
+  margin-top: 6px;
+}

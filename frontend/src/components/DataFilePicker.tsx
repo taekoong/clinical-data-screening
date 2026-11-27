@@ -43,7 +43,9 @@ export default function DataFilePicker({
             columns.map((column) => [column, "categorical" as const]),
           ),
         });
-        setNotice(`코드북을 불러왔습니다 (${columns.length}개 변수).`);
+        setNotice(
+          `이 파일의 코드표(Codebook)를 불러왔습니다 (${columns.length}개 변수).`,
+        );
       } else {
         onDataFile({ name, bytes, info: await engine.inspect(bytes, sheet) });
       }

@@ -105,6 +105,18 @@ export function formToRules(form: RulesForm): Rules {
 const text = (value: unknown) =>
   value === null || value === undefined ? "" : String(value);
 
+// 변수 하나에 건 검사를 규칙 하나로 센다 (ID 형식·중복 기준은 각각 하나)
+export function countRules(rules: Rules) {
+  return (
+    Object.keys(rules.numeric_columns ?? {}).length +
+    Object.keys(rules.categorical_columns ?? {}).length +
+    Object.keys(rules.date_columns ?? {}).length +
+    (rules.cross_checks?.length ?? 0) +
+    (rules.id_column ? 1 : 0) +
+    (rules.duplicate_keys?.length ? 1 : 0)
+  );
+}
+
 export function rulesToForm(rules: Rules): RulesForm {
   return {
     numeric: Object.entries(rules.numeric_columns ?? {}).map(([column, l]) => ({

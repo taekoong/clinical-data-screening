@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { AutoSave, DataFile, RulesDraft } from "../App";
+import Help from "../components/Help";
 import RulesFileButton from "../components/RulesFileButton";
 import type { ScreeningEngine } from "../engine/engine";
 import { downloadBlob, errorText } from "../files";
@@ -199,6 +200,11 @@ export default function RulesPage({
           >
             ⬇ 규칙 파일로 내보내기
           </button>
+          <Help label="규칙 파일이란">
+            규칙은 이 브라우저에 자동 저장됩니다. 다른 PC나 다른 연구자와 함께
+            쓰려면 [규칙 파일로 내보내기]로 받은 JSON 파일을 공유하고, 받은
+            쪽에서 [규칙 파일 불러오기]로 엽니다.
+          </Help>
         </div>
 
         <SaveStatus
@@ -207,11 +213,6 @@ export default function RulesPage({
           onStartScreening={onStartScreening}
         />
 
-        <p className="muted small">
-          [규칙 파일로 내보내기]는 규칙을 JSON 파일로 내려받는 기능입니다. 다른
-          PC나 다른 연구자와 함께 쓰려면 파일로 내보내 공유한 뒤 [규칙 파일
-          불러오기]로 엽니다.
-        </p>
       </section>
 
       <section className="card">
@@ -310,7 +311,10 @@ export default function RulesPage({
                     onClick={() => setTab(key)}
                   >
                     {TYPE_LABELS[key]}{" "}
-                    <span className="muted">
+                    <span
+                      className="muted"
+                      title={`${list.length}개 변수 중 ${done}개에 규칙을 정했습니다`}
+                    >
                       {list.length ? `${done}/${list.length}` : 0}
                     </span>
                   </button>
@@ -547,9 +551,8 @@ export default function RulesPage({
             <>
               <h3>중복 레코드</h3>
               <p className="muted">
-                선택한 변수가 모두 같은 값인 행이 있으면 중복으로 표시합니다.
-                예를 들어 대상자 ID와 방문을 고르면, ID와 방문이 모두 같은 행을
-                확인하여 중복으로 처리합니다.
+                고른 변수의 값이 모두 같은 행을 중복으로 표시합니다. 예: 대상자
+                ID + 방문을 고르면 같은 사람의 같은 방문이 두 번 있는 행.
               </p>
               <div className="chips">
                 {form.duplicateKeys.map((key, i) => (
@@ -743,7 +746,7 @@ export default function RulesPage({
 
           <Section
             title="중복 레코드"
-            help="고른 컬럼의 값 조합이 같은 행이 두 번 이상 있으면 '오류'로 표시합니다. 보통 대상자 ID + 방문입니다."
+            help="고른 변수의 값이 모두 같은 행을 중복으로 표시합니다. 예: 대상자 ID + 방문을 고르면 같은 사람의 같은 방문이 두 번 있는 행."
           >
             <div className="chips">
               {form.duplicateKeys.map((key, i) => (

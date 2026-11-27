@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPyodideEngine, type EngineStatus } from "./engine/engine";
 import {
+  countRules,
   emptyForm,
   formErrors,
   formToRules,
   type RulesForm,
 } from "./rulesForm";
-import type { Codebook, Rules, WorkbookInfo, VariableType } from "./types";
+import type { Codebook, WorkbookInfo, VariableType } from "./types";
 import DataFilePicker from "./components/DataFilePicker";
 import ScreeningPage, { type ScreeningStatus } from "./pages/ScreeningPage";
 import RulesPage from "./pages/RulesPage";
@@ -55,17 +56,6 @@ const STEP_LABELS: Record<Tab, string> = {
 
 type StepTone = "done" | "todo" | "warn" | "idle";
 
-// 변수 하나에 건 검사를 규칙 하나로 센다 (ID 형식·중복 기준은 각각 하나)
-function countRules(rules: Rules) {
-  return (
-    Object.keys(rules.numeric_columns ?? {}).length +
-    Object.keys(rules.categorical_columns ?? {}).length +
-    Object.keys(rules.date_columns ?? {}).length +
-    (rules.cross_checks?.length ?? 0) +
-    (rules.id_column ? 1 : 0) +
-    (rules.duplicate_keys?.length ? 1 : 0)
-  );
-}
 
 const DRAFT_KEY = "clinical-screening:rules-draft";
 const WORKER_KEY = "clinical-screening:worker";
@@ -180,8 +170,8 @@ function Workbench({ initial }: { initial: Workspace }) {
     setup: !dataFile
       ? { text: "파일 필요", tone: "idle" }
       : dataFile.codebook
-        ? { text: "코드 적용됨", tone: "done" }
-        : { text: "코드 적용 전", tone: "todo" },
+        ? { text: "코드로 바꿈", tone: "done" }
+        : { text: "코드 정하기 전", tone: "todo" },
     rules: ruleErrors
       ? { text: "입력 오류 있음", tone: "warn" }
       : ruleCount

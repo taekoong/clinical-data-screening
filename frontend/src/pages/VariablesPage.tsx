@@ -443,8 +443,8 @@ function Variables({
           </label>
         </div>
         <p className="muted">
-          왼쪽에서 변수를 누르면 오른쪽에 요약이 나옵니다 (↑↓ 키로도 옮길 수
-          있습니다). 체크한 변수는 아래 [2. 다운로드] 파일에 들어갑니다.
+          변수를 누르면 오른쪽에 요약이 나옵니다(↑↓ 키로 이동). 체크한 변수만
+          받는 파일에 들어갑니다.
         </p>
         {!!dataFile.editedCells && (
           <p className="message message-ok">
@@ -636,8 +636,8 @@ function Variables({
             <strong>분석용 데이터 (엑셀)</strong>
             <span className="muted small">
               {dataFile.codebook
-                ? "원본 시트 + Analysis_Data(구간 열 포함) + Codebook + 요약 시트"
-                : `${dataFile.info.sheet} 시트에 구간 열 추가 + 요약 시트 (구간이 있으면 Codebook도)`}
+                ? "원본 시트 + 분석용 데이터 시트(구간 열 포함) + 코드표 + 요약 시트"
+                : `${dataFile.info.sheet} 시트에 구간 열 추가 + 요약 시트 (구간이 있으면 코드표도)`}
               {dataFile.editedCells
                 ? ` + Change_Log(스크리닝에서 고친 ${dataFile.editedCells}건의 수정 기록)`
                 : ""}
@@ -712,7 +712,7 @@ function Variables({
             <span className="muted">
               같은 양식의 다른 파일에 변수 유형과 구간 기준값을 다시 쓸 때
               사용합니다 ({stem}_variables.json). 범주 코드·라벨은 엑셀의
-              Codebook 시트에 들어 있고 여기서는 저장하지 않습니다.
+              코드표(Codebook) 시트에 들어 있고 여기서는 저장하지 않습니다.
             </span>
           </div>
         </details>
@@ -988,7 +988,7 @@ function CategoricalCard({
               {labeled && (
                 <td>
                   {level.label ?? (
-                    <span className="text-error">코드북에 없음</span>
+                    <span className="text-error">코드표에 없음</span>
                   )}
                 </td>
               )}

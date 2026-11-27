@@ -13,7 +13,7 @@ import {
   REASON_PRESETS,
   SEVERITY_LABELS,
 } from "../issueTypes";
-import { formErrors, formToRules } from "../rulesForm";
+import { countRules, formErrors, formToRules } from "../rulesForm";
 import { codeLabel } from "../variablesPlan";
 import { saveWorkspace, savedWorkspace, screeningKey } from "../workspace";
 import {
@@ -86,7 +86,7 @@ export default function ScreeningPage({
   const [editError, setEditError] = useState("");
   const [recoding, setRecoding] = useState(false);
   const rules = useMemo(() => formToRules(draft.form), [draft.form]);
-  const ruleCount = Object.keys(rules).length;
+  const ruleCount = countRules(rules);
   const pendingCount = Object.keys(edits).length;
 
   // 고치던 값과 검사 여부를 보관해 두었다가, 새로고침하면 검사를 다시 돌려 이어서 고칠 수 있게 한다
@@ -271,7 +271,7 @@ export default function ScreeningPage({
         </div>
         <p className="muted">
           {useRules && ruleCount
-            ? `규칙 항목 ${ruleCount}개가 적용됩니다. 규칙에 없는 컬럼도 공통 검사(결측, 공백, 숫자 오타 등)는 받습니다.`
+            ? `규칙 ${ruleCount}개로 검사합니다. 규칙이 없는 변수도 공통 검사(결측, 공백, 숫자 오타 등)는 받습니다.`
             : "공통 검사(결측, 공백, 숫자 오타, 표기 차이)만 실행합니다."}
         </p>
       </section>

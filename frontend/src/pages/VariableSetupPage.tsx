@@ -8,6 +8,7 @@ import type {
   VariableType,
   Codebook,
 } from "../types";
+import Help from "../components/Help";
 import ValueText from "../components/ValueText";
 import { errorText } from "../files";
 import {
@@ -223,7 +224,7 @@ function Setup({
       });
       onNext();
     } catch (e) {
-      setExportError(`코드를 적용하지 못했습니다: ${errorText(e)}`);
+      setExportError(`코드로 바꾸지 못했습니다: ${errorText(e)}`);
     } finally {
       setExporting(false);
     }
@@ -233,7 +234,7 @@ function Setup({
     if (
       dataFile.editedCells &&
       !confirm(
-        "코드를 다시 적용하면 스크리닝에서 고친 값이 사라집니다. 계속할까요?",
+        "코드를 다시 정하면 스크리닝에서 고친 값이 사라집니다. 계속할까요?",
       )
     )
       return;
@@ -275,7 +276,25 @@ function Setup({
   return (
     <section className="card">
       <div className="section-header">
-        <h2>변수 유형과 값 설정</h2>
+        <h2>
+          변수 유형과 값 설정
+          <Help>
+            <p>
+              유형은 값을 보고 추천해 둔 것입니다. 여기서 정한 유형은 모든
+              단계에 쓰이고, 숫자·날짜의 허용 범위는 ② 검사 규칙에서 정합니다.
+            </p>
+            <p>
+              범주형은 원본 값마다 숫자 코드와 라벨을 정합니다. 같은 코드를
+              넣으면 하나로 묶이고, 오류로 보이는 값(X 등)은 코드를 비워 두면
+              됩니다.
+            </p>
+            <p>
+              [코드로 바꾸기]를 누르면 엑셀에 분석용 데이터 시트
+              (Analysis_Data)와 코드표(Codebook) 시트가 생깁니다. 원본 시트는
+              그대로 남습니다.
+            </p>
+          </Help>
+        </h2>
         <div className="toolbar">
           {applied ? (
             <>
@@ -284,7 +303,7 @@ function Setup({
                 disabled={exporting}
                 onClick={resetCodes}
               >
-                변수 규칙 수정
+                코드 수정
               </button>
               <button className="button button-primary" onClick={onNext}>
                 다음: 검사 규칙 →
@@ -296,18 +315,14 @@ function Setup({
               disabled={exporting || codeErrors.length > 0}
               onClick={applyCodes}
             >
-              {canExport ? "코드 적용하고 다음 →" : "다음: 검사 규칙 →"}
+              {canExport ? "다음 단계 →" : "다음: 검사 규칙 →"}
             </button>
           )}
         </div>
       </div>
       <p className="muted">
-        유형은 값을 보고 추천해 둔 것이니 틀리면 바꾸세요. 여기서 정한 유형은
-        검사 규칙, 스크리닝, 내보내기에 모두 적용되고, 숫자·날짜의 허용
-        범위는 다음 단계인 검사 규칙에서 정합니다. 범주형은
-        원본 값마다 숫자 코드와 라벨을 정하고, 같은 코드를 입력하면 하나로
-        묶입니다. 코드는 자동으로 채운 초안이니 확인하고, 오류로 보이는 값(X
-        등)은 코드를 비워 두세요.
+        추천 유형이 틀리면 바꾸고, 범주형은 값마다 숫자 코드와 라벨을
+        확인하세요. 코드는 자동으로 채운 초안입니다.
       </p>
       <details className="small">
         <summary className="muted">유형별 요약 방법</summary>
@@ -466,10 +481,10 @@ function Setup({
         </div>
       </div>
       <p className="muted small">
-        엑셀의 Analysis_Data 시트에는 숫자 코드가 들어가고, 같은 폴더에서 R
-        코드를 실행하면 R에서 라벨로 보입니다.
+        분석용 데이터 시트에는 숫자 코드가 들어가고, ④에서 받는 R 코드를
+        실행하면 R에서 라벨로 보입니다.
         {applied &&
-          " 코드를 적용했으므로 규칙과 스크리닝은 Analysis_Data 시트를 검사합니다."}
+          " 코드로 바꿨으므로 검사 규칙과 스크리닝은 분석용 데이터 시트를 검사합니다."}
       </p>
       {codeErrors.length > 0 && (
         <div className="message message-error">
