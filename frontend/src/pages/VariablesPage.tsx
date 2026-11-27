@@ -670,7 +670,7 @@ function Variables({
             <strong>R 라벨 코드</strong>
             <span className="muted small">
               {Object.keys(rCodebook).length
-                ? "자료 기반으로 라벨/구간 정의 부분을 R언어로 작성한 코드입니다."
+                ? "자료 기반으로 라벨/구간 정의 부분을 R언어로 작성한 파일"
                 : "라벨과 구간 설정이 없으면 만들지 않습니다."}
             </span>
             <span className="mono small">{stem}_load_data.R</span>
