@@ -105,8 +105,17 @@ export default function RulesPage({
     [p.column, nameOf(p.column)].some((name) =>
       name.toLowerCase().includes(query.trim().toLowerCase()),
     );
-  const hasRule = (kind: "numeric" | "categorical" | "dates", column: string) =>
-    form[kind].some((r) => r.column.trim() === column);
+  // 범위나 허용값을 비워 둔 줄은 실제로 검사하지 않으므로 정한 규칙으로 세지 않는다
+  const hasRule = (type: VariableType, column: string) =>
+    type === "identifier"
+      ? form.id.column.trim() === column
+      : Boolean(
+          (type === "continuous"
+            ? rules.numeric_columns
+            : type === "date"
+              ? rules.date_columns
+              : rules.categorical_columns)?.[column],
+        );
 
   // 입력이 멈추면 Python 규칙 검증을 돌린다 (스크리닝 때와 같은 검증)
   useEffect(() => {
@@ -252,6 +261,12 @@ export default function RulesPage({
             이 데이터로 규칙 초안 만들기
           </button>
         )}
+        {dataFile && (
+          <p className="muted small">
+            날짜, ID 형식, 중복 규칙을 만들어 줍니다. 연속형의 최소~최대와
+            범주형의 허용값은 아래에서 직접 정해야 검사합니다.
+          </p>
+        )}
         <datalist id={COLUMN_LIST_ID}>
           {columns.map((c) => (
             <option key={c} value={nameOf(c)}>
@@ -308,20 +323,7 @@ export default function RulesPage({
             <div className="segmented" role="tablist">
               {TYPE_TABS.map(({ key }) => {
                 const list = ofType(key);
-                const done =
-                  key === "identifier"
-                    ? list.filter((p) => form.id.column.trim() === p.column)
-                        .length
-                    : list.filter((p) =>
-                        hasRule(
-                          key === "continuous"
-                            ? "numeric"
-                            : key === "date"
-                              ? "dates"
-                              : "categorical",
-                          p.column,
-                        ),
-                      ).length;
+                const done = list.filter((p) => hasRule(key, p.column)).length;
                 return (
                   <button
                     key={key}

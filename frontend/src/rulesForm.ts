@@ -3,8 +3,10 @@ import type {
   ColumnProfile,
   CrossCheck,
   Rules,
+  VariableType,
   WorkbookInfo,
 } from "./types";
+import { inferredType } from "./variablesPlan";
 
 // 화면에서 편집하기 쉬운 형태. 숫자·날짜는 입력 중인 문자열 그대로 보관한다.
 export interface RulesForm {
@@ -273,6 +275,21 @@ type RangeKind = "numeric" | "dates";
 export function getRange(form: RulesForm, kind: RangeKind, column: string) {
   const row = form[kind].find((r) => r.column.trim() === column);
   return { min: row?.min ?? "", max: row?.max ?? "" };
+}
+
+// 최소·최대가 모두 비어 있는 연속형 변수 (나이 150처럼 벗어난 값을 찾지 못한다)
+export function columnsWithoutRange(
+  form: RulesForm,
+  columns: ColumnProfile[],
+  types?: Partial<Record<string, VariableType>>,
+): string[] {
+  return columns
+    .filter((p) => (types?.[p.column] ?? inferredType(p)) === "continuous")
+    .map((p) => p.column)
+    .filter((column) => {
+      const { min, max } = getRange(form, "numeric", column);
+      return !min.trim() && !max.trim();
+    });
 }
 
 // 둘 다 비우면 그 컬럼의 규칙을 지운다

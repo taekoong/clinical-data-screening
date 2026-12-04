@@ -14,7 +14,12 @@ import {
   REASON_PRESETS,
   SEVERITY_LABELS,
 } from "../issueTypes";
-import { countRules, formErrors, formToRules } from "../rulesForm";
+import {
+  columnsWithoutRange,
+  countRules,
+  formErrors,
+  formToRules,
+} from "../rulesForm";
 import { codeLabel, shownNames } from "../variablesPlan";
 import { saveWorkspace, savedWorkspace, screeningKey } from "../workspace";
 import {
@@ -95,6 +100,17 @@ export default function ScreeningPage({
   const rules = useMemo(() => formToRules(draft.form), [draft.form]);
   const ruleCount = countRules(rules);
   const pendingCount = Object.keys(edits).length;
+  // 범위가 없으면 '문제 없음'이 나와도 벗어난 값이 남아 있을 수 있으므로 검사 전에 알린다
+  const columns = dataFile?.info.columns ?? [];
+  const names = shownNames(
+    columns.map((c) => c.column),
+    dataFile?.variableLabels,
+  );
+  const noRange = useRules
+    ? columnsWithoutRange(draft.form, columns, dataFile?.variableTypes).map(
+        (column) => names[column] ?? column,
+      )
+    : [];
 
   // 고치던 값과 검사 여부를 보관해 두었다가, 새로고침하면 검사를 다시 돌려 이어서 고칠 수 있게 한다
   useEffect(() => {
@@ -326,6 +342,19 @@ export default function ScreeningPage({
             ? `규칙 ${ruleCount}개로 검사합니다. 규칙이 없는 변수도 공통 검사(결측, 공백, 숫자 오타 등)는 받습니다.`
             : "공통 검사(결측, 공백, 숫자 오타, 표기 차이)만 실행합니다."}
         </p>
+        {noRange.length > 0 && (
+          <p className="message message-warning">
+            <strong>
+              허용 범위가 없는 연속형 변수가 {noRange.length}개 있습니다.
+            </strong>{" "}
+            나이 150처럼 지나치게 크거나 작은 값을 찾지 못합니다:{" "}
+            {noRange.slice(0, 5).join(", ")}
+            {noRange.length > 5 && ` 외 ${noRange.length - 5}개`}.{" "}
+            <button className="link-button" onClick={onEditRules}>
+              범위 정하기
+            </button>
+          </p>
+        )}
       </section>
 
       <div>

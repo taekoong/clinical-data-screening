@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPyodideEngine, type EngineStatus } from "./engine/engine";
 import {
+  columnsWithoutRange,
   countRules,
   emptyForm,
   formErrors,
@@ -175,6 +176,11 @@ function Workbench({ initial }: { initial: Workspace }) {
 
   const ruleErrors = formErrors(draft.form).length;
   const ruleCount = countRules(formToRules(draft.form));
+  const noRange = columnsWithoutRange(
+    draft.form,
+    dataFile?.info.columns ?? [],
+    dataFile?.variableTypes,
+  ).length;
   const steps: Record<Tab, { text: string; tone: StepTone }> = {
     setup: !dataFile
       ? { text: "파일 필요", tone: "idle" }
@@ -186,7 +192,9 @@ function Workbench({ initial }: { initial: Workspace }) {
     rules: ruleErrors
       ? { text: "입력 오류 있음", tone: "warn" }
       : ruleCount
-        ? { text: `규칙 ${ruleCount}개`, tone: "done" }
+        ? noRange
+          ? { text: `규칙 ${ruleCount}개 · 범위 없음 ${noRange}개`, tone: "todo" }
+          : { text: `규칙 ${ruleCount}개`, tone: "done" }
         : { text: "규칙 없음", tone: "todo" },
     screening: !screening.ran
       ? { text: "아직 안 함", tone: dataFile ? "todo" : "idle" }
