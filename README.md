@@ -2,6 +2,20 @@
 
 임상 연구 원자료(엑셀)에서 오타/허용 범위 밖의 값/형식 오류 등을 자동으로 찾아 주고, 웹 화면에서 바로 고친 뒤 저장하는 도구입니다.
 
+## 바로 쓰기
+
+설치할 것 없이 크롬이나 엣지에서 아래 주소를 여세요.
+
+**https://taekoong.github.io/clinical-data-screening/**
+
+1. 오른쪽 위 [작업자]에 이름을 적고, [엑셀 파일 선택]으로 데이터를 올립니다. 변수 이름이 1행에 있는 `.xlsx` 파일이어야 합니다.
+2. **① 변수 설정**에서 변수 유형과 범주형 코드를 확인합니다.
+3. **② 검사 규칙**에서 숫자마다 최소~최대를 정합니다. 정하지 않으면 나이 150 같은 값을 찾지 못합니다.
+4. **③ 스크리닝**에서 표시된 값을 고치고 [반영하기]를 누릅니다.
+5. **④ 내보내기**에서 분석용 엑셀과 R 코드를 받습니다.
+
+처음 열 때는 약 23MB를 내려받아 잠시 걸립니다. 오른쪽 위에 `검사 엔진 준비됨`이 나오면 시작하세요. 올린 데이터는 이 PC의 브라우저 밖으로 나가지 않습니다.
+
 ## 주요 기능
 
 - **자동 검사**: 엑셀 파일을 올리면 공통 검사(결측, 공백, 숫자 오타, 표기 차이)와 연구별 규칙 검사를 한 번에 실행합니다.
@@ -60,6 +74,11 @@ git clone https://github.com/taekoong/clinical-data-screening.git
 python3 -m venv .venv && .venv/bin/pip install pandas openpyxl pytest
 cd frontend && npm install && npm run dev    # http://localhost:5173
 ```
+
+3. 배포하기
+
+- `main`에 올리면 GitHub Actions(`.github/workflows/deploy.yml`)가 테스트를 돌리고, 통과하면 위 주소에 자동으로 반영합니다.
+- 기관 내부 NAS에 두려면 [frontend/README.md](frontend/README.md)의 방법을 따릅니다.
 
 ## 구조
 
