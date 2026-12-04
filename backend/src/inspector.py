@@ -37,6 +37,23 @@ def suggest_type(profile):
     return "text", f"값이 {unique}종류로 많아 자유 텍스트로 추정"
 
 
+# 80% 이상이 날짜로 읽히면 읽은 결과를, 아니면 None을 돌려준다.
+# 날짜 읽기는 느리므로 같은 값은 한 번만 읽고, 날짜 열이 아닌 것이 분명해지면 바로 멈춘다
+def read_dates(values):
+    cache, dates, failed = {}, [], 0
+    for value in values:
+        key = (type(value), value)
+        if key not in cache:
+            cache[key] = parse_date(value)
+        parsed = cache[key]
+        if pd.isna(parsed):
+            failed += 1
+            if (len(values) - failed) / len(values) < 0.8:
+                return None
+        dates.append(parsed)
+    return pd.Series(dates, index=values.index)
+
+
 # 컬럼별 데이터 분석
 def inspect_columns(df):
     profiles = []
@@ -71,9 +88,10 @@ def inspect_columns(df):
             profile["examples"] = texts.drop_duplicates().head(5).tolist()
 
         numeric_mask = texts.map(is_numeric)
-        dates = values.map(parse_date)
+        numeric = numeric_mask.mean() >= 0.8
+        dates = None if numeric else read_dates(values)
 
-        if numeric_mask.mean() >= 0.8:
+        if numeric:
             numbers = texts[numeric_mask].astype(float)
             profile.update({
                 "type": "numeric",
@@ -83,7 +101,7 @@ def inspect_columns(df):
             })
             if texts.nunique() <= MAX_CATEGORIES:
                 profile["values"] = {str(k): int(v) for k, v in texts.value_counts().items()}
-        elif dates.notna().mean() >= 0.8:
+        elif dates is not None:
             valid = dates.dropna()
             profile.update({
                 "type": "date",

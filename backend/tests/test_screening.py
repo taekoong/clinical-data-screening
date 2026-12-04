@@ -72,6 +72,25 @@ def test_inspect_suggests_column_types():
     assert types["Notes"] == "empty"
 
 
+def test_inspect_reads_dates_only_when_needed(monkeypatch):
+    import inspector
+    import pandas as pd
+
+    parsed = []
+    original = inspector.parse_date
+    monkeypatch.setattr(inspector, "parse_date", lambda value: parsed.append(value) or original(value))
+    df = pd.DataFrame({
+        "Lab": [str(i / 10) for i in range(100)],  # 숫자 열은 날짜로 읽어 보지 않는다
+        "Memo": [f"메모 {i}" for i in range(100)],  # 날짜가 아닌 것이 분명해지면 멈춘다
+        "Visit": ["2026-01-01"] * 80 + ["미정"] * 20,  # 80%가 날짜면 날짜 열이고, 같은 값은 한 번만 읽는다
+    }, dtype=object)
+    profiles = {c["column"]: c for c in inspector.inspect_columns(df)}
+
+    assert {name: c["type"] for name, c in profiles.items()} == {"Lab": "numeric", "Memo": "text", "Visit": "date"}
+    assert profiles["Visit"]["invalid"] == 20
+    assert len(parsed) == 21 + 2
+
+
 def test_edits_fix_issues_and_are_logged(rules):
     edits = [
         {"cell": "G5", "value": "170", "issue": "SUSPECTED_TYPO"},
