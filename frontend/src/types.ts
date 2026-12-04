@@ -211,3 +211,6 @@ export type Codebook = Record<string, CodeLevel[]>;
 
 // 변수 이름에 붙인 라벨 (예: SBP → 수축기혈압). 데이터의 열 이름은 바꾸지 않는다
 export type VariableLabels = Record<string, string>;
+
+// 빈 칸에 채울 값 (컬럼 → 입력한 글자). 범주형은 코드표의 (빈 칸) 줄에서 코드로 정한다
+export type MissingFill = Record<string, string>;

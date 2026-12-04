@@ -195,6 +195,8 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
           request.sheet,
           JSON.stringify(request.codebook),
           JSON.stringify(request.author),
+          JSON.stringify(request.missingFill),
+          request.fileName,
         );
         post({ type: "result", id: request.id, value: file }, [
           file.buffer as ArrayBuffer,

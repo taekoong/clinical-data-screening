@@ -9,6 +9,7 @@ import type {
   RecodePreview,
   Codebook,
   VariableLabels,
+  MissingFill,
 } from "../types";
 import type { WorkerRequest, WorkerResponse } from "./protocol";
 
@@ -69,12 +70,15 @@ export interface ScreeningEngine {
     // Change_Log에 남길 작업자 이름과 수정할 때 열려 있던 파일 이름
     author: EditAuthor,
   ): Promise<ArrayBuffer>;
-  // 원본 시트를 코드로 바꾼 Analysis_Data와 Codebook 시트를 만든다 (by: 코드를 정한 사람)
+  // 원본 시트를 복사해 코드로 바꾸고 빈 칸을 채운 Analysis_Data와 Codebook 시트를 만든다
+  // (by: 코드와 채울 값을 정한 사람)
   exportAnalysis(
     data: ArrayBuffer,
     sheet: string,
     codebook: Codebook,
+    missingFill: MissingFill,
     by: string,
+    fileName: string,
   ): Promise<ArrayBuffer>;
   // sheet: R이 읽을 시트 (없으면 Analysis_Data)
   rScript(
@@ -93,6 +97,7 @@ export interface ScreeningEngine {
     raw_sheet: string | null;
     rules: Rules;
     variable_labels: VariableLabels;
+    missing_fill: MissingFill;
   }>;
 }
 
@@ -230,7 +235,14 @@ export function createPyodideEngine(
       });
       return toArrayBuffer(edited);
     },
-    exportAnalysis: async (data, sheet, codebook, by) =>
+    exportAnalysis: async (
+      data,
+      sheet,
+      codebook,
+      missingFill,
+      by,
+      fileName,
+    ) =>
       toArrayBuffer(
         await request<Uint8Array>({
           type: "exportAnalysis",
@@ -238,6 +250,8 @@ export function createPyodideEngine(
           sheet,
           codebook,
           author: { by, at: localTimestamp(new Date()) },
+          missingFill,
+          fileName,
         }),
       ),
     rScript: (fileName, codebook, variableLabels, columns, sheet) =>

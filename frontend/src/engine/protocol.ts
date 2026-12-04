@@ -5,6 +5,7 @@ import type {
   VariableType,
   Codebook,
   VariableLabels,
+  MissingFill,
 } from "../types";
 
 export type WorkerRequest =
@@ -67,6 +68,8 @@ export type WorkerRequest =
       sheet: string;
       codebook: Codebook;
       author: { by: string; at: string };
+      missingFill: MissingFill;
+      fileName: string;
     }
   | {
       type: "rScript";

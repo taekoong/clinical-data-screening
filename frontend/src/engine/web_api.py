@@ -78,8 +78,11 @@ def api_export_variables(data, sheet, variables_json, plan_json, include_data, r
         json.loads(variable_labels_json),
     ))
 
-def api_export_analysis(data, sheet, codebook_json, author_json):
-    return to_js(export_analysis(bytes(data.to_py()), sheet, json.loads(codebook_json), json.loads(author_json)))
+def api_export_analysis(data, sheet, codebook_json, author_json, missing_fill_json, file_name):
+    return to_js(export_analysis(
+        bytes(data.to_py()), sheet, json.loads(codebook_json), json.loads(author_json),
+        json.loads(missing_fill_json), file_name,
+    ))
 
 def api_r_script(file_name, codebook_json, sheet, variable_labels_json, columns_json):
     return build_r_script(

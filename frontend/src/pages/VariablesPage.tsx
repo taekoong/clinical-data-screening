@@ -610,7 +610,7 @@ function Variables({
             <span className="muted small">
               {[
                 "스크리닝 데이터(Analysis_Data)",
-                dataFile.codebook && "원본(Original_Data)",
+                dataFile.rawSheet && "원본(Original_Data)",
                 (dataFile.codebook || check.plan.bins.length > 0) &&
                   "Codebook(코드·라벨)",
                 hasLabels && "Variable_Labels(변수 라벨)",

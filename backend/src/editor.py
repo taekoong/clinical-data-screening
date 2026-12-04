@@ -84,6 +84,20 @@ def preview_recode(file_bytes, sheet, column, source, target):
     return {"sheet": sheet, "column": column, "source": source, "target": target, "edits": edits}
 
 
+# Change_Log 시트를 열거나 새로 만든다
+def open_log(book):
+    if LOG_SHEET not in book.sheetnames:
+        log = book.create_sheet(LOG_SHEET)
+        log.append(LOG_HEADER)
+        return log
+    log = book[LOG_SHEET]
+    # 열이 적은 예전 기록이면 새 열의 머리글만 뒤에 덧붙인다 (예전 줄은 빈칸)
+    for col, name in enumerate(LOG_HEADER, start=1):
+        if log.cell(row=1, column=col).value is None:
+            log.cell(row=1, column=col, value=name)
+    return log
+
+
 # 원본 엑셀의 셀 값을 고치고, 고친 내역을 Change_Log 시트에 남긴다 (서식과 다른 시트는 그대로 유지)
 def apply_edits(file_bytes, sheet, edits, changed_at=None, changed_by="", file_name=""):
     book = load_workbook(BytesIO(file_bytes))
@@ -94,15 +108,7 @@ def apply_edits(file_bytes, sheet, edits, changed_at=None, changed_by="", file_n
     ws = book[sheet]
     changed_at = changed_at or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-    if LOG_SHEET in book.sheetnames:
-        log = book[LOG_SHEET]
-        # 열이 적은 예전 기록이면 새 열의 머리글만 뒤에 덧붙인다 (예전 줄은 빈칸)
-        for col, name in enumerate(LOG_HEADER, start=1):
-            if log.cell(row=1, column=col).value is None:
-                log.cell(row=1, column=col, value=name)
-    else:
-        log = book.create_sheet(LOG_SHEET)
-        log.append(LOG_HEADER)
+    log = open_log(book)
 
     skip_rows = {ws[edit["cell"]].row for edit in edits}
     date_columns = {}

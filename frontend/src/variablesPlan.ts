@@ -265,6 +265,13 @@ export function defaultRows(profile: ColumnProfile): CodeRow[] {
   }));
 }
 
+// 코드표에서 빈 칸을 가리키는 원본 값 (variables.py의 BLANK_SOURCE와 같은 글자)
+export const BLANK_SOURCE = "(빈 칸)";
+
+// 빈 칸은 코드를 정했을 때만 채우므로 처음에는 코드를 비워 둔다
+export const blankRow = (profile: ColumnProfile): CodeRow[] =>
+  profile.missing ? [{ source: BLANK_SOURCE, code: "", label: "" }] : [];
+
 export function rowsToLevels(rows: CodeRow[]): CodeLevel[] {
   const levels = new Map<number, CodeLevel>();
   for (const row of rows) {

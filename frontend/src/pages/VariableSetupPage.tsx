@@ -5,6 +5,7 @@ import { getRange, setAllowMissing, type RulesForm } from "../rulesForm";
 import type {
   CodeLevel,
   ColumnProfile,
+  MissingFill,
   VariableType,
   Codebook,
 } from "../types";
@@ -12,11 +13,14 @@ import Help from "../components/Help";
 import ValueText from "../components/ValueText";
 import { errorText } from "../files";
 import {
+  BLANK_SOURCE,
+  blankRow,
   checkRows,
   cleanLabels,
   defaultRows,
   inferredType,
   inputsFromCodebook,
+  isNumber,
   orderedColumns,
   rowsToLevels,
   TYPE_HELP,
@@ -134,14 +138,16 @@ function Setup({
 
   // 입력하지 않은 값은 기본값을 쓴다. 스크리닝에서 값이 바뀌어도 지금 데이터의 값 목록을 따른다
   const rowsOf = (p: ColumnProfile) =>
-    defaultRows(p).map(
+    [...defaultRows(p), ...blankRow(p)].map(
       (row) =>
         codeInputs[p.column]?.[row.source] ??
         (restored.has(p.column) ? { ...row, code: "" } : row),
     );
 
-  // 코드를 적용한 뒤에는 그때 정한 코드북을 쓴다 (지금 시트는 이미 코드로 바뀐 Analysis_Data)
-  const applied = dataFile.codebook;
+  // 코드를 적용한 뒤에는 그때 정한 코드북을 쓴다 (지금 시트는 이미 코드로 바뀐 Analysis_Data).
+  // 빈 칸만 채웠으면 코드북 없이 Analysis_Data가 만들어져 있다
+  const applied: Codebook | undefined =
+    dataFile.codebook ?? (dataFile.rawSheet ? {} : undefined);
   const categorical = applied
     ? []
     : profiles.filter((p) => typeOf(p) === "categorical" && p.raw_values);
@@ -165,13 +171,26 @@ function Setup({
       )
     : categorical.flatMap((p) =>
         rowsOf(p)
-          .filter((row) => !row.code.trim())
+          .filter((row) => !row.code.trim() && row.source !== BLANK_SOURCE)
           .map(
             (row) =>
               `${p.column}의 '${row.source}' ${p.raw_values![row.source]}건`,
           ),
       );
-  const canExport = Object.keys(codebook).length > 0 && codeErrors.length === 0;
+  // 값마다 코드를 정하는 범주형은 코드표의 (빈 칸) 줄로 채우고, 같은 값이 되면 안 되는 ID는 채우지 않는다
+  const canFill = (p: ColumnProfile) =>
+    typeOf(p) !== "identifier" &&
+    !(typeOf(p) === "categorical" && p.raw_values);
+  const fills: MissingFill = {};
+  if (!applied)
+    for (const p of profiles) {
+      const value = dataFile.missingFill?.[p.column]?.trim();
+      if (value && p.missing && canFill(p)) fills[p.column] = value;
+    }
+  const hasCodes = Object.keys(codebook).length > 0;
+  const canExport =
+    (hasCodes || Object.keys(fills).length > 0) && codeErrors.length === 0;
+  const editButton = dataFile.codebook ? "코드 수정" : "채울 값 수정";
 
   function setType(column: string, type: VariableType) {
     onDataFile({
@@ -194,6 +213,13 @@ function Setup({
     onDataFile({
       ...dataFile,
       variableLabels: { ...dataFile.variableLabels, [column]: label },
+    });
+  }
+
+  function setFill(column: string, value: string) {
+    onDataFile({
+      ...dataFile,
+      missingFill: { ...dataFile.missingFill, [column]: value },
     });
   }
 
@@ -244,7 +270,7 @@ function Setup({
     }
     if (!worker.trim()) {
       setExportError(
-        "화면 오른쪽 위의 [작업자]에 이름을 입력해야 코드로 바꿀 수 있습니다. 코드표에 누가 정했는지 남습니다.",
+        "화면 오른쪽 위의 [작업자]에 이름을 입력해야 다음으로 갈 수 있습니다. 코드와 채운 값을 누가 정했는지 파일에 남습니다.",
       );
       return;
     }
@@ -255,7 +281,9 @@ function Setup({
         dataFile.bytes,
         dataFile.info.sheet,
         codebook,
+        fills,
         worker.trim(),
+        dataFile.name,
       );
       onDataFile({
         ...dataFile,
@@ -265,7 +293,7 @@ function Setup({
         variableTypes: Object.fromEntries(
           profiles.map((p) => [p.column, typeOf(p)]),
         ),
-        codebook,
+        codebook: hasCodes ? codebook : undefined,
         // 코드 없이 받은 파일을 다시 열었으면 그 시트가 원본 보관용 이름으로 바뀐다
         rawSheet:
           dataFile.info.sheet === ANALYSIS_SHEET
@@ -274,7 +302,7 @@ function Setup({
       });
       onNext();
     } catch (e) {
-      setExportError(`코드로 바꾸지 못했습니다: ${errorText(e)}`);
+      setExportError(`분석용 데이터를 만들지 못했습니다: ${errorText(e)}`);
     } finally {
       setExporting(false);
     }
@@ -284,7 +312,7 @@ function Setup({
     if (
       dataFile.editedCells &&
       !confirm(
-        "코드를 다시 정하면 스크리닝에서 고친 값이 사라집니다. 계속할까요?",
+        "코드와 채울 값을 다시 정하면 스크리닝에서 고친 값이 사라집니다. 계속할까요?",
       )
     )
       return;
@@ -343,7 +371,12 @@ function Setup({
               변수 이름 대신 보입니다.
             </p>
             <p>
-              [코드로 바꾸기]를 누르면 엑셀에 분석용 데이터 시트
+              빈 칸에 채울 값을 정하면 분석용 데이터의 빈 칸이 모두 그 값으로
+              바뀌고, 바뀐 칸은 Change_Log 시트에 남습니다. 범주형은 (빈 칸)
+              줄에 코드와 라벨을 넣습니다.
+            </p>
+            <p>
+              [다음 단계]를 누르면 엑셀에 분석용 데이터 시트
               (Analysis_Data)와 코드표(Codebook) 시트가 생깁니다. 원본 시트는
               그대로 남습니다.
             </p>
@@ -357,7 +390,7 @@ function Setup({
                 disabled={exporting}
                 onClick={resetCodes}
               >
-                코드 수정
+                {editButton}
               </button>
               <button className="button button-primary" onClick={onNext}>
                 다음: 검사 규칙 →
@@ -518,6 +551,16 @@ function Setup({
                   적습니다.
                 </p>
               )}
+              {canFill(activeProfile) && (
+                <FillField
+                  profile={activeProfile}
+                  type={typeOf(activeProfile)}
+                  value={dataFile.missingFill?.[active] ?? ""}
+                  applied={!!applied}
+                  editButton={editButton}
+                  onChange={(value) => setFill(active, value)}
+                />
+              )}
               {applied?.[active] ? (
                 <AppliedCodes levels={applied[active]} />
               ) : !applied &&
@@ -560,7 +603,7 @@ function Setup({
         분석용 데이터 시트에는 숫자 코드가 들어가고, ④에서 받는 R 코드를
         실행하면 R에서 라벨로 보입니다.
         {applied &&
-          " 코드로 바꿨으므로 검사 규칙과 스크리닝은 분석용 데이터 시트를 검사합니다."}
+          " 분석용 데이터를 만들었으므로 검사 규칙과 스크리닝은 분석용 데이터 시트를 검사합니다."}
       </p>
       {codeErrors.length > 0 && (
         <div className="message message-error">
@@ -582,7 +625,60 @@ function Setup({
   );
 }
 
-// 코드를 적용한 변수: 바꾸려면 [코드 다시 정하기]를 누른다
+// 빈 칸을 모두 같은 값으로 채운다 (분석용 데이터를 만들 때 적용)
+function FillField({
+  profile,
+  type,
+  value,
+  applied,
+  editButton,
+  onChange,
+}: {
+  profile: ColumnProfile;
+  type: VariableType;
+  value: string;
+  applied: boolean;
+  editButton: string;
+  onChange: (value: string) => void;
+}) {
+  const column = profile.column;
+  if (applied)
+    return value.trim() ? (
+      <p className="small">
+        빈 칸을 <strong className="mono">{value.trim()}</strong>(으)로
+        채웠습니다.{" "}
+        <span className="muted">바꾸려면 [{editButton}]을 누르세요.</span>
+      </p>
+    ) : null;
+  if (!profile.missing) return null;
+  const warning = !value.trim()
+    ? ""
+    : type === "continuous"
+      ? isNumber(value)
+        ? "채운 값도 실제 측정값처럼 평균과 범위 검사에 들어갑니다. 999처럼 결측을 뜻하는 값이면 평균이 틀어집니다."
+        : "연속형인데 숫자가 아닙니다. 스크리닝에서 문제로 잡히고, R에서 열 전체가 문자로 읽힐 수 있습니다."
+      : type === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(value.trim())
+        ? "날짜는 2026-01-31처럼 입력하세요. 다른 값은 스크리닝에서 문제로 잡힙니다."
+        : "";
+  return (
+    <>
+      <label className="inline variable-label-field">
+        빈 칸에 채울 값
+        <input
+          className="grow"
+          aria-label={`${column} 빈 칸에 채울 값`}
+          placeholder="비워두면 빈 칸 그대로"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <span className="muted small">빈 칸 {profile.missing}개</span>
+      </label>
+      {warning && <p className="message message-warning small">{warning}</p>}
+    </>
+  );
+}
+
+// 코드를 적용한 변수: 바꾸려면 [코드 수정]을 누른다
 function AppliedCodes({ levels }: { levels: CodeLevel[] }) {
   return (
     <div className="table-wrap">
@@ -643,13 +739,22 @@ function CodeTable({
           {rows.map((row) => (
             <tr key={row.source}>
               <td className="mono value">
-                <ValueText value={row.source} numeric={false} />
+                {row.source === BLANK_SOURCE ? (
+                  <span className="muted">{BLANK_SOURCE}</span>
+                ) : (
+                  <ValueText value={row.source} numeric={false} />
+                )}
               </td>
-              <td>{profile.raw_values?.[row.source]}</td>
+              <td>
+                {row.source === BLANK_SOURCE
+                  ? profile.missing
+                  : profile.raw_values?.[row.source]}
+              </td>
               <td>
                 <input
                   aria-label={`${row.source} 코드`}
                   size={4}
+                  placeholder={row.source === BLANK_SOURCE ? "그대로" : ""}
                   value={row.code}
                   onChange={(e) => onRow({ ...row, code: e.target.value })}
                 />
@@ -657,6 +762,7 @@ function CodeTable({
               <td>
                 <input
                   aria-label={`${row.source} 라벨`}
+                  placeholder={row.source === BLANK_SOURCE ? "예: 무응답" : ""}
                   value={row.label}
                   onChange={(e) => onRow({ ...row, label: e.target.value })}
                 />

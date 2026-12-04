@@ -1,7 +1,9 @@
+from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 import sys
 
+import pytest
 from openpyxl import Workbook, load_workbook
 from openpyxl.worksheet.table import Table
 
@@ -190,3 +192,76 @@ def test_r_script_sets_variable_labels_after_factors():
     assert 'attr(df$`Age`, "label") <- "나이"' in script
     assert script.index("factor(df$`Sex`") < script.index('attr(df$`Sex`, "label") <- "성\\"별"')
     assert "attr(" not in build_r_script("a.xlsx", CODEBOOK)
+
+
+# ---------- 빈 칸 채우기 ----------
+
+BLANK_CODE = {"Sex": [*CODEBOOK["Sex"], {"code": 9, "label": "무응답", "sources": ["(빈 칸)"]}]}
+
+
+def workbook_with_blanks():
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Raw"
+    for row in [("ID", "Age", "Sex", "Note", "Visit"), ("001", 30, "M", None, datetime(2026, 1, 5)),
+                ("002", None, "F", "ok", datetime(2026, 1, 6)), (None, None, None, None, None),
+                ("003", 50, None, " ", None)]:
+        sheet.append(row)
+    output = BytesIO()
+    book.save(output)
+    return output.getvalue()
+
+
+def test_blanks_are_filled_only_in_analysis_data_and_logged():
+    fills = {"Age": "0", "Note": "없음", "Visit": "2026-01-31"}
+    filled = export_analysis(workbook_with_blanks(), "Raw", BLANK_CODE, A, fills, "raw.xlsx")
+
+    assert rows(filled, "Analysis_Data")[1:] == [
+        ("001", 30, 1, "없음", datetime(2026, 1, 5)),
+        ("002", 0, 0, "ok", datetime(2026, 1, 6)),
+        (None, None, None, None, None),  # 통째로 빈 줄은 채우지 않는다
+        ("003", 50, 9, "없음", datetime(2026, 1, 31)),
+    ]
+    assert rows(filled, "Raw") == rows(workbook_with_blanks(), "Raw")
+    log = {row[2]: row for row in rows(filled, "Change_Log")[1:]}
+    assert set(log) == {"B3", "C5", "D2", "D5", "E5"}
+    assert log["B3"] == (A["at"], "Analysis_Data", "B3", "Age", None, "0", "MISSING_FILL", "A", "raw.xlsx", "빈 칸 채우기")
+    assert log["E5"][5] == "2026-01-31"
+    assert (9, "무응답", "(빈 칸)") in [row[1:4] for row in rows(filled, "Codebook")]
+
+
+def test_fill_without_codes_survives_export_and_reopen():
+    filled = export_analysis(workbook_with_blanks(), "Raw", {}, A, {"Age": "0"})
+    assert "Codebook" not in load_workbook(BytesIO(filled)).sheetnames
+
+    final = export_variables(filled, "Analysis_Data", VARIABLES, {}, author=A, raw_sheet="Raw",
+                             variable_labels={"Age": "나이"})
+    found = read_codebook(final)
+    assert (found["codebook"], found["raw_sheet"], found["missing_fill"]) == ({}, "Original_Data", {"Age": "0"})
+    assert load_workbook(BytesIO(final))["Analysis_Data"]["B3"].comment is not None
+
+
+def test_changing_the_fill_starts_again_from_the_original():
+    first = export_analysis(workbook_with_blanks(), "Raw", BLANK_CODE, A, {"Age": "0"})
+    assert read_codebook(first)["missing_fill"] == {"Age": "0"}  # Sex는 코드표로 되살린다
+
+    again = export_analysis(first, "Raw", {}, B, {"Age": "999"})
+    assert [row[1] for row in rows(again, "Analysis_Data")[1:]] == [30, 999, None, 50]
+    assert [row[5] for row in rows(again, "Change_Log")[1:]] == ["999"]
+    assert "Codebook" not in load_workbook(BytesIO(again)).sheetnames
+
+
+def test_formulas_without_saved_results_are_not_overwritten():
+    book = load_workbook(BytesIO(workbook_with_blanks()))
+    book["Raw"]["B3"] = "=1+1"
+    output = BytesIO()
+    book.save(output)
+    filled = export_analysis(output.getvalue(), "Raw", {}, A, {"Age": "0", "Note": "=x"})
+    ws = load_workbook(BytesIO(filled))["Analysis_Data"]
+    assert ws["B3"].value == "=1+1"
+    assert (ws["D2"].value, ws["D2"].data_type) == ("=x", "s")
+
+
+def test_fill_for_unknown_column_is_rejected():
+    with pytest.raises(ValueError, match="Nope"):
+        export_analysis(workbook_with_blanks(), "Raw", {}, A, {"Nope": "0"})

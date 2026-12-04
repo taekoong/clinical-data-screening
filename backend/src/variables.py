@@ -1,5 +1,6 @@
 import math
 from collections import Counter
+from datetime import datetime
 from io import BytesIO
 
 import pandas as pd
@@ -18,7 +19,7 @@ from audit import (
     write_rules,
     write_variable_labels,
 )
-from editor import LOG_SHEET
+from editor import LOG_SHEET, convert_value, is_date_column, open_log
 from validator import cell_text, is_blank, is_numeric, parse_date
 
 VARIABLE_TYPES = ("continuous", "categorical", "date", "identifier", "text")
@@ -35,6 +36,10 @@ CODEBOOK_KEY = (*CODEBOOK_COLUMNS, "Ordered")
 ANALYSIS_SHEET = "Analysis_Data"
 # 받는 파일에서 코드로 바꾸기 전 원본을 보관하는 시트
 ORIGINAL_SHEET = "Original_Data"
+# 코드표에서 빈 칸을 가리키는 원본 값 (화면의 BLANK_SOURCE와 같은 글자)
+BLANK_SOURCE = "(빈 칸)"
+# 빈 칸을 채운 기록의 Change_Log Issue_Type
+FILL_ISSUE = "MISSING_FILL"
 SUMMARY_SHEETS = (CONTINUOUS_SHEET, FREQUENCY_SHEET, OTHER_SHEET)
 # 앱이 만드는 시트. 이 밖의 첫 시트를 원본 데이터 시트로 본다
 GENERATED_SHEETS = {ANALYSIS_SHEET, CODEBOOK_SHEET, LABELS_SHEET, LOG_SHEET, RULES_SHEET, *SUMMARY_SHEETS}
@@ -259,9 +264,12 @@ def read_codebook(file_bytes):
     codebook = {}
     found = {
         "codebook": codebook, "raw_sheet": raw_sheet, "rules": read_rules(book),
-        "variable_labels": read_variable_labels(book),
+        "variable_labels": read_variable_labels(book), "missing_fill": {},
     }
-    if CODEBOOK_SHEET not in book.sheetnames or ANALYSIS_SHEET not in book.sheetnames:
+    if ANALYSIS_SHEET not in book.sheetnames:
+        return found
+    found["missing_fill"] = fills = read_missing_fill(book)
+    if CODEBOOK_SHEET not in book.sheetnames:
         return found
     rows = list(book[CODEBOOK_SHEET].iter_rows(values_only=True))
     if not rows or tuple(rows[0][:len(CODEBOOK_COLUMNS)]) != CODEBOOK_COLUMNS:
@@ -279,7 +287,20 @@ def read_codebook(file_bytes):
         if ordered == "Y":
             level["ordered"] = True
         codebook.setdefault(str(variable), []).append(level)
+    # 범주형의 빈 칸은 코드표의 (빈 칸) 줄로 되살린다
+    for column in codebook:
+        fills.pop(column, None)
     return found
+
+
+# 빈 칸에 채운 값을 Change_Log에서 되살린다 {컬럼: 채운 값}
+def read_missing_fill(book):
+    rows = sheet_rows(book, LOG_SHEET, ("Changed_At", "Sheet", "Cell"))
+    return {
+        str(row["Column"]): cell_text(row["After"])
+        for row in rows
+        if row.get("Sheet") == ANALYSIS_SHEET and row.get("Issue_Type") == FILL_ISSUE
+    }
 
 
 def describe_workbook(file_bytes, sheet, variables, rules=None, exclude_out_of_range=False):
@@ -601,15 +622,51 @@ def export_data(file_bytes, sheet, df, plan, rules, exclude_out_of_range, author
     book.save(buffer)
     return buffer.getvalue()
 
-def export_analysis(file_bytes, sheet, codebook, author=None):
+
+def fill_missing(book, ws, df, fills, author, file_name):
+    """fills: {컬럼: 채울 값(글자)}. 빈 칸을 채우고 칸마다 Change_Log에 남긴다"""
+    columns = [str(column) for column in df.columns]
+    blank = df.map(is_blank)
+    empty_rows = blank.all(axis=1)  # 통째로 빈 줄은 대상자가 아니므로 채우지 않는다
+    log = None
+    for column, value in fills.items():
+        col = columns.index(column) + 1
+        value = convert_value(value, None, is_date_column(ws, col, set()))
+        for i in df.index[blank.iloc[:, col - 1] & ~empty_rows]:
+            cell = ws.cell(row=i + 2, column=col)
+            if cell.data_type == "f":  # 계산된 값이 저장되지 않아 비어 보이는 수식
+                continue
+            before = cell.value
+            cell.value = value
+            if isinstance(value, datetime):
+                cell.number_format = "yyyy-mm-dd"
+            elif isinstance(value, str):
+                cell.data_type = "s"  # '='로 시작해도 수식이 아니라 글자로
+            log = log or open_log(book)
+            log.append([
+                author.get("at", ""), ws.title, cell.coordinate, column, cell_text(before), cell_text(value),
+                FILL_ISSUE, author.get("by", ""), file_name, "빈 칸 채우기",
+            ])
+            log.cell(row=log.max_row, column=6).data_type = "s"
+
+
+def export_analysis(file_bytes, sheet, codebook, author=None, missing_fill=None, file_name=""):
+    """원본 시트를 복사한 Analysis_Data에 코드를 입히고 빈 칸을 채운다
+    missing_fill: {컬럼: 채울 값}. 범주형은 코드표에서 (빈 칸)에 정한 코드로 채운다"""
     errors = validate_codebook(codebook)
-    if not codebook:
-        errors.append("코드를 입력한 범주형 변수가 없습니다.")
+    df = read_sheet(file_bytes, sheet)
+    columns = [str(column) for column in df.columns]
+    fills = {column: str(value).strip() for column, value in (missing_fill or {}).items() if str(value).strip()}
+    errors += [f"{column}: 데이터에 없는 컬럼입니다." for column in fills if column not in columns]
+    for column, levels in codebook.items():
+        for level in levels:
+            if BLANK_SOURCE in level.get("sources", []):
+                fills[column] = str(level["code"])
+    if not codebook and not fills:
+        errors.append("코드를 입력한 범주형 변수나 빈 칸에 채울 값이 없습니다.")
     if errors:
         raise ValueError("\n".join(errors))
 
-    df = read_sheet(file_bytes, sheet)
-    columns = [str(column) for column in df.columns]
     book = load_workbook(BytesIO(file_bytes))
     previous = sheet_rows(book, CODEBOOK_SHEET, CODEBOOK_COLUMNS)
     # 코드 없이 받은 파일은 데이터 시트 이름이 Analysis_Data이므로, 원본 보관용 이름으로 바꾼 뒤 코드를 입힌다
@@ -638,7 +695,11 @@ def export_analysis(file_bytes, sheet, codebook, author=None):
                 "Source_Values": ", ".join(level["sources"]),
                 "Ordered": ordered,
             })
-    write_codebook(book, stamp(rows, previous, CODEBOOK_KEY, author or {}))
+    if rows:
+        write_codebook(book, stamp(rows, previous, CODEBOOK_KEY, author or {}))
+    elif CODEBOOK_SHEET in book.sheetnames:
+        del book[CODEBOOK_SHEET]
+    fill_missing(book, ws, df, fills, author or {}, file_name)
 
     buffer = BytesIO()
     book.save(buffer)

@@ -49,23 +49,32 @@ export default function DataFilePicker({
       const variableLabels = sheet
         ? dataFile?.variableLabels
         : found.variable_labels;
-      if (columns.length && (sheet ?? ANALYSIS_SHEET) === ANALYSIS_SHEET) {
+      const filled = Object.keys(found.missing_fill);
+      if (
+        columns.length + filled.length &&
+        (sheet ?? ANALYSIS_SHEET) === ANALYSIS_SHEET
+      ) {
         onDataFile({
           name,
           bytes,
           info: await engine.inspect(bytes, ANALYSIS_SHEET),
-          codebook: found.codebook,
+          codebook: columns.length ? found.codebook : undefined,
           rawSheet: found.raw_sheet ?? undefined,
           variableLabels,
+          missingFill: found.missing_fill,
           variableTypes: Object.fromEntries(
             columns.map((column) => [column, "categorical" as const]),
           ),
         });
         setNotice(
           [
-            `이 파일의 코드표(Codebook)를 불러왔습니다 (${columns.length}개 변수).`,
+            columns.length &&
+              `이 파일의 코드표(Codebook)를 불러왔습니다 (${columns.length}개 변수).`,
+            filled.length && `빈 칸을 채운 변수: ${filled.join(", ")}.`,
             ruleNotice,
-          ].join(" "),
+          ]
+            .filter(Boolean)
+            .join(" "),
         );
       } else {
         onDataFile({
@@ -73,6 +82,7 @@ export default function DataFilePicker({
           bytes,
           info: await engine.inspect(bytes, sheet),
           variableLabels,
+          missingFill: sheet ? dataFile?.missingFill : undefined,
         });
         setNotice(ruleNotice);
       }

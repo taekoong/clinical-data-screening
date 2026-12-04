@@ -9,6 +9,7 @@ import {
 } from "./rulesForm";
 import type {
   Codebook,
+  MissingFill,
   VariableLabels,
   VariableType,
   WorkbookInfo,
@@ -32,7 +33,9 @@ export interface DataFile {
   info: WorkbookInfo;
   variableTypes?: Partial<Record<string, VariableType>>;
   variableLabels?: VariableLabels;
-  // 코드를 적용하면 Analysis_Data 시트를 검사하고, 코드북과 원본 시트 이름을 함께 보관한다
+  missingFill?: MissingFill;
+  // 코드를 적용하거나 빈 칸을 채우면 Analysis_Data 시트를 검사하고, 코드북(코드를 썼을 때)과
+  // 원본 시트 이름(rawSheet)을 함께 보관한다
   codebook?: Codebook;
   rawSheet?: string;
   editedCells?: number;
@@ -177,6 +180,8 @@ function Workbench({ initial }: { initial: Workspace }) {
       ? { text: "파일 필요", tone: "idle" }
       : dataFile.codebook
         ? { text: "코드로 바꿈", tone: "done" }
+        : dataFile.rawSheet
+          ? { text: "빈 칸 채움", tone: "done" }
         : { text: "코드 정하기 전", tone: "todo" },
     rules: ruleErrors
       ? { text: "입력 오류 있음", tone: "warn" }
