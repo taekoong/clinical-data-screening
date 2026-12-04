@@ -1,10 +1,23 @@
 import math
+from collections import Counter
 from io import BytesIO
 
 import pandas as pd
 from openpyxl import Workbook, load_workbook
 
-from audit import RULES_SHEET, drop_log_rows, mark_edits, read_rules, rename_sheet, sheet_rows, stamp, write_rules
+from audit import (
+    LABELS_SHEET,
+    RULES_SHEET,
+    drop_log_rows,
+    mark_edits,
+    read_rules,
+    read_variable_labels,
+    rename_sheet,
+    sheet_rows,
+    stamp,
+    write_rules,
+    write_variable_labels,
+)
 from editor import LOG_SHEET
 from validator import cell_text, is_blank, is_numeric, parse_date
 
@@ -24,7 +37,7 @@ ANALYSIS_SHEET = "Analysis_Data"
 ORIGINAL_SHEET = "Original_Data"
 SUMMARY_SHEETS = (CONTINUOUS_SHEET, FREQUENCY_SHEET, OTHER_SHEET)
 # 앱이 만드는 시트. 이 밖의 첫 시트를 원본 데이터 시트로 본다
-GENERATED_SHEETS = {ANALYSIS_SHEET, CODEBOOK_SHEET, LOG_SHEET, RULES_SHEET, *SUMMARY_SHEETS}
+GENERATED_SHEETS = {ANALYSIS_SHEET, CODEBOOK_SHEET, LABELS_SHEET, LOG_SHEET, RULES_SHEET, *SUMMARY_SHEETS}
 
 
 def read_sheet(file_bytes, sheet):
@@ -243,14 +256,17 @@ def read_labels(file_bytes, sheet):
 def read_codebook(file_bytes):
     book = load_workbook(BytesIO(file_bytes), read_only=True)
     raw_sheet = next((name for name in book.sheetnames if name not in GENERATED_SHEETS), None)
-    rules = read_rules(book)
+    codebook = {}
+    found = {
+        "codebook": codebook, "raw_sheet": raw_sheet, "rules": read_rules(book),
+        "variable_labels": read_variable_labels(book),
+    }
     if CODEBOOK_SHEET not in book.sheetnames or ANALYSIS_SHEET not in book.sheetnames:
-        return {"codebook": {}, "raw_sheet": raw_sheet, "rules": rules}
+        return found
     rows = list(book[CODEBOOK_SHEET].iter_rows(values_only=True))
     if not rows or tuple(rows[0][:len(CODEBOOK_COLUMNS)]) != CODEBOOK_COLUMNS:
-        return {"codebook": {}, "raw_sheet": raw_sheet, "rules": rules}
+        return found
 
-    codebook = {}
     for row in rows[1:]:
         variable, code, label, sources, ordered = (list(row) + [None] * 5)[:5]
         if variable is None or not is_numeric(code):
@@ -263,7 +279,7 @@ def read_codebook(file_bytes):
         if ordered == "Y":
             level["ordered"] = True
         codebook.setdefault(str(variable), []).append(level)
-    return {"codebook": codebook, "raw_sheet": raw_sheet, "rules": rules}
+    return found
 
 
 def describe_workbook(file_bytes, sheet, variables, rules=None, exclude_out_of_range=False):
@@ -389,10 +405,62 @@ def range_text(low, high):
     return f"{'' if low is None else low} ~ {'' if high is None else high}"
 
 
-def summary_frames(stats):
+def clean_labels(labels, columns):
+    """데이터에 있는 변수의 비어 있지 않은 라벨만, 데이터의 열 순서대로"""
+    labels = {column: str(label).strip() for column, label in (labels or {}).items()}
+    return {str(column): labels[str(column)] for column in columns if labels.get(str(column))}
+
+
+def shown_names(columns, labels):
+    """요약표와 받는 파일의 머리글에 보일 이름. 라벨이 있으면 라벨만, 다른 변수와 겹치면 구분되도록 원래 이름을 붙인다
+    (화면의 shownNames와 같은 규칙)"""
+    names = {column: labels.get(column, column) for column in columns}
+    counts = Counter(names.values())
+    return {
+        column: f"{name} ({column})" if counts[name] > 1 and name != column else name
+        for column, name in names.items()
+    }
+
+
+def rename_headers(ws, names):
+    """names: {지금 머리글: 새 머리글}. 서로 이름을 바꾸는 경우도 있으므로 한 번에 바꾼다"""
+    for cell in ws[1]:
+        name = names.get(str(cell.value))
+        if name is not None and name != cell.value:
+            cell.value = name
+            cell.data_type = "s"
+    # 엑셀 표(Ctrl+T)로 만든 데이터는 표가 기억하는 열 이름도 머리글과 같아야 파일이 깨지지 않는다
+    for table in ws.tables.values():
+        for column in table.tableColumns:
+            column.name = names.get(column.name, column.name)
+
+
+def restore_headers(file_bytes):
+    """받은 파일을 다시 열 때 라벨로 바꿔 둔 Analysis_Data의 머리글을 원래 변수 이름으로 되돌린다
+    (규칙·코드표·Change_Log가 원래 이름을 쓴다)"""
+    book = load_workbook(BytesIO(file_bytes))
+    labels = read_variable_labels(book)
+    if not labels or ANALYSIS_SHEET not in book.sheetnames:
+        return file_bytes
+    ws = book[ANALYSIS_SHEET]
+    headers = {str(cell.value) for cell in ws[1]}
+    names = {}
+    for column, label in labels.items():
+        header = next((name for name in (f"{label} ({column})", label) if name in headers), None)
+        if header:
+            names[header] = column
+    rename_headers(ws, names)
+
+    buffer = BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
+def summary_frames(stats, variable_labels=None):
+    names = shown_names([s["column"] for s in stats], variable_labels or {})
     continuous = [
         {
-            "Variable": s["column"], "N": s["n"], "Missing": s["missing"], "Missing_%": s["missing_percent"],
+            "Variable": names[s["column"]], "N": s["n"], "Missing": s["missing"], "Missing_%": s["missing_percent"],
             "Non_Numeric": s["invalid"],
             # 연구자가 정한 범위와 그 밖의 값 (Excluded=True면 아래 통계에서 뺐다)
             "Allowed_Range": range_text(s["range_min"], s["range_max"]),
@@ -409,12 +477,12 @@ def summary_frames(stats):
         # 코드로 바꾼 값은 라벨로 보여 주고, 코드가 없는 값(오류값 등)은 원래 값 그대로 둔다
         frequencies += [
             {
-                "Variable": s["column"], "Value": level.get("label") or level["value"],
+                "Variable": names[s["column"]], "Value": level.get("label") or level["value"],
                 "Count": level["count"], "Percent": level["percent"],
             }
             for level in s["levels"]
         ]
-        frequencies.append({"Variable": s["column"], "Value": "(결측)", "Count": s["missing"], "Percent": None})
+        frequencies.append({"Variable": names[s["column"]], "Value": "(결측)", "Count": s["missing"], "Percent": None})
     type_names = {"date": "날짜", "identifier": "ID", "text": "텍스트"}
     other = []
     for s in stats:
@@ -429,7 +497,7 @@ def summary_frames(stats):
         else:
             detail = f"고유 {s['unique']}개"
         other.append({
-            "Variable": s["column"], "Type": type_names[s["type"]], "N": s["n"],
+            "Variable": names[s["column"]], "Type": type_names[s["type"]], "N": s["n"],
             "Missing": s["missing"], "Missing_%": s["missing_percent"], "Detail": detail,
         })
     return pd.DataFrame(continuous), pd.DataFrame(frequencies), pd.DataFrame(other)
@@ -460,20 +528,24 @@ def write_codebook(book, rows):
 
 
 def export_variables(file_bytes, sheet, variables, plan, include_data=True, rules=None, exclude_out_of_range=False,
-                     author=None, raw_sheet=None):
+                     author=None, raw_sheet=None, variable_labels=None):
     """include_data=True: 분석용 파일. 스크리닝이 끝난 데이터는 Analysis_Data, 코드로 바꾸기 전 원본은
-    Original_Data 시트로 두고, 구간 컬럼·코드표·규칙(Rules)과 정한 사람, 수정 셀 표시를 더한다.
-    include_data=False: 요약 시트만 담은 파일"""
+    Original_Data 시트로 두고, 구간 컬럼·코드표·변수 라벨·규칙(Rules)과 정한 사람, 수정 셀 표시를 더한다.
+    include_data=False: 요약 시트만 담은 파일
+    variable_labels: {컬럼: 라벨}. Analysis_Data의 머리글에 라벨을 쓴다 (다시 열 때 restore_headers로 되돌린다)"""
     df = read_sheet(file_bytes, sheet)
     plan = plan or {}
     errors = validate_plan(df, variables, plan)
     if errors:
         raise ValueError("\n".join(errors))
+    variable_labels = clean_labels(variable_labels, df.columns)
     if include_data:
-        return export_data(file_bytes, sheet, df, plan, rules, exclude_out_of_range, author or {}, raw_sheet)
+        return export_data(file_bytes, sheet, df, plan, rules, exclude_out_of_range, author or {}, raw_sheet,
+                           variable_labels)
 
     labels = read_labels(file_bytes, sheet)
-    continuous, frequencies, other = summary_frames(describe_variables(df, variables, rules, exclude_out_of_range, labels))
+    stats = describe_variables(df, variables, rules, exclude_out_of_range, labels)
+    continuous, frequencies, other = summary_frames(stats, variable_labels)
     book = Workbook()
     book.remove(book.active)
     if not continuous.empty:
@@ -490,7 +562,7 @@ def export_variables(file_bytes, sheet, variables, plan, include_data=True, rule
     return buffer.getvalue()
 
 
-def export_data(file_bytes, sheet, df, plan, rules, exclude_out_of_range, author, raw_sheet):
+def export_data(file_bytes, sheet, df, plan, rules, exclude_out_of_range, author, raw_sheet, variable_labels):
     book = load_workbook(BytesIO(file_bytes))
     for name in SUMMARY_SHEETS:  # 예전 버전이 넣었던 요약 시트
         if name in book.sheetnames:
@@ -519,8 +591,10 @@ def export_data(file_bytes, sheet, df, plan, rules, exclude_out_of_range, author
     if codebook:
         merge_codebook(book, codebook, author)
 
+    rename_headers(ws, shown_names([*map(str, df.columns), *columns], variable_labels))
     rename_sheet(book, sheet, ANALYSIS_SHEET)
     mark_edits(book, ANALYSIS_SHEET, {ANALYSIS_SHEET, ORIGINAL_SHEET})
+    write_variable_labels(book, variable_labels, author)
     write_rules(book, rules, author)
 
     buffer = BytesIO()
@@ -576,7 +650,15 @@ def r_text(text):
     return f'"{escaped}"'
 
 
-def build_r_script(file_name, codebook, sheet=ANALYSIS_SHEET):
+def r_column(column):
+    return "df$`" + column.replace("`", "\\`") + "`"
+
+
+def build_r_script(file_name, codebook, sheet=ANALYSIS_SHEET, variable_labels=None, columns=None):
+    """columns: 받는 파일의 모든 열 (원래 이름). 겹치는 라벨의 머리글을 파일과 똑같이 만들 때 쓴다"""
+    columns = columns or list(dict.fromkeys([*codebook, *(variable_labels or {})]))
+    variable_labels = clean_labels(variable_labels, columns)
+    renamed = {header: column for column, header in shown_names(columns, variable_labels).items() if header != column}
     lines = [
         "# 엑셀 파일과 같은 폴더에서 실행하세요.",
         '# Windows: source("이_파일.R", encoding = "UTF-8")',
@@ -584,12 +666,24 @@ def build_r_script(file_name, codebook, sheet=ANALYSIS_SHEET):
         f'df <- read_excel({r_text(file_name)}, sheet = {r_text(sheet)})',
         "",
     ]
+    if renamed:
+        lines += [
+            "# 엑셀의 머리글(변수 라벨)을 원래 변수 이름으로 바꿉니다",
+            f"headers <- c({', '.join(r_text(header) for header in renamed)})",
+            f"names(df)[match(headers, names(df))] <- c({', '.join(r_text(column) for column in renamed.values())})",
+            "",
+        ]
     for column, levels in codebook.items():
         levels = sorted(levels, key=lambda item: float(item["code"]))
         codes = ", ".join(str(plain_number(level["code"])) for level in levels)
         labels = ", ".join(r_text(level["label"]) for level in levels)
-        name = "df$`" + column.replace("`", "\\`") + "`"
+        name = r_column(column)
         # 순서형은 코드가 작은 값부터 순서대로 (예: 학사 < 석사 < 박사)
         ordered = ", ordered = TRUE" if any(level.get("ordered") for level in levels) else ""
         lines.append(f"{name} <- factor({name}, levels = c({codes}), labels = c({labels}){ordered})")
+    if variable_labels:
+        # factor()가 열의 속성을 지우므로 변수 라벨은 맨 뒤에 붙인다
+        lines += ["", "# 변수 라벨 (RStudio 표, gtsummary, table1 등에서 변수 이름 대신 보입니다)"]
+        lines += [f'attr({r_column(column)}, "label") <- {r_text(label)}'
+                  for column, label in variable_labels.items()]
     return "\n".join(lines) + "\n"

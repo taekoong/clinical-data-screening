@@ -4,6 +4,7 @@ import type {
   Rules,
   VariableType,
   Codebook,
+  VariableLabels,
 } from "../types";
 
 export type WorkerRequest =
@@ -30,6 +31,7 @@ export type WorkerRequest =
       excludeOutOfRange: boolean;
       author: { by: string; at: string };
       rawSheet: string;
+      variableLabels: VariableLabels;
     }
   | { type: "validateRules"; id: number; rules: Rules }
   | {
@@ -66,7 +68,16 @@ export type WorkerRequest =
       codebook: Codebook;
       author: { by: string; at: string };
     }
-  | { type: "rScript"; id: number; fileName: string; codebook: Codebook; sheet?: string }
+  | {
+      type: "rScript";
+      id: number;
+      fileName: string;
+      codebook: Codebook;
+      variableLabels: VariableLabels;
+      columns: string[];
+      sheet?: string;
+    }
+  | { type: "restoreHeaders"; id: number; data: Uint8Array }
   | { type: "readCodebook"; id: number; data: Uint8Array };
 
 export type WorkerResponse =

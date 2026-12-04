@@ -110,6 +110,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
           request.excludeOutOfRange,
           JSON.stringify(request.author),
           request.rawSheet,
+          JSON.stringify(request.variableLabels),
         );
         post({ type: "result", id: request.id, value: file }, [
           file.buffer as ArrayBuffer,
@@ -201,6 +202,14 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         return;
       }
 
+      case "restoreHeaders": {
+        const file: Uint8Array = call("api_restore_headers", request.data);
+        post({ type: "result", id: request.id, value: file }, [
+          file.buffer as ArrayBuffer,
+        ]);
+        return;
+      }
+
       case "readCodebook":
         post({
           type: "result",
@@ -218,6 +227,8 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
             request.fileName,
             JSON.stringify(request.codebook),
             request.sheet ?? "",
+            JSON.stringify(request.variableLabels),
+            JSON.stringify(request.columns),
           ),
         });
         return;

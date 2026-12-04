@@ -2,6 +2,7 @@
 
 - Rules 시트: 지금 규칙 한 줄마다 정한 사람(Set_By)과 시각(Set_At)
 - Codebook 시트: 코드 한 줄마다 정한 사람과 시각
+- Variable_Labels 시트: 변수 이름에 붙인 라벨과 정한 사람, 시각
 - 분석용 데이터 시트: Change_Log에 있는 수정 셀에 색을 칠하고 메모(누가·언제·수정 전 값·사유)를 단다
 
 정한 사람은 파일을 만들 때 이전 기록과 비교해서 정한다. 이전 파일과 내용이 같은 줄은 원래 사람·시각을 두고,
@@ -17,6 +18,8 @@ from editor import LOG_SHEET
 RULES_SHEET = "Rules"
 RULES_COLUMNS = ("Variable", "Rule", "Setting", "Set_By", "Set_At")
 AUTHOR_COLUMNS = ("Set_By", "Set_At")
+LABELS_SHEET = "Variable_Labels"
+LABELS_COLUMNS = ("Variable", "Label", *AUTHOR_COLUMNS)
 
 NUMERIC_RANGE = "숫자 범위"
 ALLOWED_VALUES = "허용값"
@@ -188,6 +191,24 @@ def write_rules(book, rules, author):
         return
     previous = sheet_rows(book, RULES_SHEET, RULES_COLUMNS[:3])
     write_rows(book, RULES_SHEET, RULES_COLUMNS, stamp(rows, previous, RULES_COLUMNS[:3], author))
+
+
+# ---------- 변수 라벨 ↔ Variable_Labels 시트 ----------
+
+def read_variable_labels(book):
+    """{변수 이름: 라벨}"""
+    rows = sheet_rows(book, LABELS_SHEET, LABELS_COLUMNS[:2])
+    return {text(row["Variable"]): text(row["Label"]) for row in rows if row["Variable"] is not None and row["Label"]}
+
+
+def write_variable_labels(book, labels, author):
+    """labels에 있는 변수만 적는다. 라벨을 모두 지웠으면 시트도 지운다"""
+    rows = [{"Variable": column, "Label": label} for column, label in labels.items()]
+    previous = sheet_rows(book, LABELS_SHEET, LABELS_COLUMNS[:2])
+    if rows:
+        write_rows(book, LABELS_SHEET, LABELS_COLUMNS, stamp(rows, previous, LABELS_COLUMNS[:2], author))
+    elif LABELS_SHEET in book.sheetnames:
+        del book[LABELS_SHEET]
 
 
 # ---------- 시트 이름과 수정 표시 ----------

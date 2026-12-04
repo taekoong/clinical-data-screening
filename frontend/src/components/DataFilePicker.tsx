@@ -32,14 +32,23 @@ export default function DataFilePicker({
 
   // 앱에서 받은 분석용 엑셀이면 Analysis_Data를 열고 Codebook 시트의 코드·라벨을 되살린다
   // (원본 시트를 직접 고르면 코드북 없이 연다)
-  async function load(name: string, bytes: ArrayBuffer, sheet?: string) {
+  async function load(name: string, source: ArrayBuffer, sheet?: string) {
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      const found = await engine.readCodebook(bytes);
+      const found = await engine.readCodebook(source);
+      // 새로 연 파일의 머리글이 라벨이면 원래 이름으로 되돌린다 (시트만 바꿀 때는 이미 되돌린 파일이다)
+      const bytes =
+        !sheet && Object.keys(found.variable_labels).length
+          ? await engine.restoreHeaders(source)
+          : source;
       const ruleNotice = loadRules(name, found.rules);
       const columns = Object.keys(found.codebook);
+      // 같은 파일에서 시트만 바꿨으면 입력하던 변수 라벨을 그대로 쓴다
+      const variableLabels = sheet
+        ? dataFile?.variableLabels
+        : found.variable_labels;
       if (columns.length && (sheet ?? ANALYSIS_SHEET) === ANALYSIS_SHEET) {
         onDataFile({
           name,
@@ -47,6 +56,7 @@ export default function DataFilePicker({
           info: await engine.inspect(bytes, ANALYSIS_SHEET),
           codebook: found.codebook,
           rawSheet: found.raw_sheet ?? undefined,
+          variableLabels,
           variableTypes: Object.fromEntries(
             columns.map((column) => [column, "categorical" as const]),
           ),
@@ -58,7 +68,12 @@ export default function DataFilePicker({
           ].join(" "),
         );
       } else {
-        onDataFile({ name, bytes, info: await engine.inspect(bytes, sheet) });
+        onDataFile({
+          name,
+          bytes,
+          info: await engine.inspect(bytes, sheet),
+          variableLabels,
+        });
         setNotice(ruleNotice);
       }
     } catch (e) {

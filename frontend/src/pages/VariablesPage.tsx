@@ -27,6 +27,7 @@ import {
   binCounts,
   binLabels,
   buildPlan,
+  cleanLabels,
   emptyBin,
   inferredType,
   parseCuts,
@@ -286,6 +287,12 @@ function Variables({
     }
     return merged;
   }, [dataFile.codebook, check.plan.bins]);
+  const labels = useMemo(
+    () => cleanLabels(dataFile.variableLabels, profiles),
+    [dataFile.variableLabels, profiles],
+  );
+  const hasLabels = Object.keys(labels).length > 0;
+  const canMakeScript = hasLabels || Object.keys(rCodebook).length > 0;
   const stem = fileStem(dataFile.name);
   const dataFileName = analysisFileName(dataFile.name);
   const waiting = Object.keys(variables).length - stats.length;
@@ -348,6 +355,7 @@ function Variables({
         includeData,
         rules,
         excludeOutOfRange,
+        labels,
         { by: worker.trim(), rawSheet: dataFile.rawSheet },
       );
       downloadBlob(
@@ -366,7 +374,15 @@ function Variables({
     setError("");
     try {
       // 받는 파일에서는 분석할 데이터가 항상 Analysis_Data 시트에 있다
-      const script = await engine.rScript(dataFileName, rCodebook);
+      const script = await engine.rScript(
+        dataFileName,
+        rCodebook,
+        labels,
+        [
+          ...profiles.map((p) => p.column),
+          ...check.plan.bins.map((bin) => bin.new_column),
+        ],
+      );
       downloadBlob(
         new Blob([script], { type: "text/plain;charset=utf-8" }),
         `${stem}_load_data.R`,
@@ -475,6 +491,11 @@ function Variables({
                           >
                             {p.column}
                           </button>
+                          {labels[p.column] && (
+                            <div className="muted small">
+                              {labels[p.column]}
+                            </div>
+                          )}
                         </td>
                         <td>
                           <span
@@ -525,7 +546,12 @@ function Variables({
             {activeType && (
               <>
                 <div className="detail-settings">
-                  <h3 className="detail-title">{active}</h3>
+                  <h3 className="detail-title">
+                    {labels[active] ?? active}
+                    {labels[active] && (
+                      <span className="muted small"> {active}</span>
+                    )}
+                  </h3>
                   <span className="type-tag">{TYPE_LABELS[activeType]}</span>
                   <button className="link-button small" onClick={onGoToSetup}>
                     유형 바꾸기 (① 변수 설정)
@@ -587,6 +613,7 @@ function Variables({
                 dataFile.codebook && "원본(Original_Data)",
                 (dataFile.codebook || check.plan.bins.length > 0) &&
                   "Codebook(코드·라벨)",
+                hasLabels && "Variable_Labels(변수 라벨)",
                 ruleCount > 0 && "Rules(규칙)",
                 (dataFile.editedCells ||
                   dataFile.info.sheets.includes("Change_Log")) &&
@@ -610,7 +637,7 @@ function Variables({
           <div className="download-card">
             <strong>R 라벨 코드</strong>
             <span className="muted small">
-              {Object.keys(rCodebook).length
+              {canMakeScript
                 ? "자료 기반으로 라벨/구간 정의 부분을 R언어로 작성한 파일"
                 : "라벨과 구간 설정이 없으면 만들지 않습니다."}
             </span>
@@ -619,9 +646,7 @@ function Variables({
               className="button button-primary"
               onClick={downloadRScript}
               disabled={
-                !canExport ||
-                check.errors.length > 0 ||
-                Object.keys(rCodebook).length === 0
+                !canExport || check.errors.length > 0 || !canMakeScript
               }
             >
               ⬇ R 코드 받기

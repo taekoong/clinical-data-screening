@@ -7,7 +7,15 @@ from editor import apply_edits, preview_recode
 from inspector import inspect_workbook
 from rules import validate_rules
 from screening import RulesError, run_screening
-from variables import ANALYSIS_SHEET, describe_workbook, export_variables, build_r_script, export_analysis, read_codebook
+from variables import (
+    ANALYSIS_SHEET,
+    build_r_script,
+    describe_workbook,
+    export_analysis,
+    export_variables,
+    read_codebook,
+    restore_headers,
+)
 
 _last_report = None
 
@@ -63,17 +71,25 @@ def api_describe(data, sheet, variables_json, rules_json, exclude_out_of_range):
 
 
 def api_export_variables(data, sheet, variables_json, plan_json, include_data, rules_json, exclude_out_of_range,
-                         author_json, raw_sheet):
+                         author_json, raw_sheet, variable_labels_json):
     return to_js(export_variables(
         bytes(data.to_py()), sheet, json.loads(variables_json), json.loads(plan_json), include_data,
         json.loads(rules_json), exclude_out_of_range, json.loads(author_json), raw_sheet or None,
+        json.loads(variable_labels_json),
     ))
 
 def api_export_analysis(data, sheet, codebook_json, author_json):
     return to_js(export_analysis(bytes(data.to_py()), sheet, json.loads(codebook_json), json.loads(author_json)))
 
-def api_r_script(file_name, codebook_json, sheet):
-    return build_r_script(file_name, json.loads(codebook_json), sheet or ANALYSIS_SHEET)
+def api_r_script(file_name, codebook_json, sheet, variable_labels_json, columns_json):
+    return build_r_script(
+        file_name, json.loads(codebook_json), sheet or ANALYSIS_SHEET, json.loads(variable_labels_json),
+        json.loads(columns_json),
+    )
+
+
+def api_restore_headers(data):
+    return to_js(restore_headers(bytes(data.to_py())))
 
 
 def api_read_codebook(data):

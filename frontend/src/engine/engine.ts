@@ -8,6 +8,7 @@ import type {
   VariableType,
   RecodePreview,
   Codebook,
+  VariableLabels,
 } from "../types";
 import type { WorkerRequest, WorkerResponse } from "./protocol";
 
@@ -51,6 +52,7 @@ export interface ScreeningEngine {
     includeData: boolean,
     rules: Rules,
     excludeOutOfRange: boolean,
+    variableLabels: VariableLabels,
     author?: ExportAuthor,
   ): Promise<ArrayBuffer>;
   validateRules(rules: Rules): Promise<string[]>;
@@ -75,11 +77,23 @@ export interface ScreeningEngine {
     by: string,
   ): Promise<ArrayBuffer>;
   // sheet: R이 읽을 시트 (없으면 Analysis_Data)
-  rScript(fileName: string, codebook: Codebook, sheet?: string): Promise<string>;
-  // 분석용 엑셀의 Codebook·Rules 시트와 원본 데이터 시트 이름 (없으면 빈 객체)
-  readCodebook(
-    data: ArrayBuffer,
-  ): Promise<{ codebook: Codebook; raw_sheet: string | null; rules: Rules }>;
+  rScript(
+    fileName: string,
+    codebook: Codebook,
+    variableLabels: VariableLabels,
+    // 받는 파일의 모든 열 (원래 이름)
+    columns: string[],
+    sheet?: string,
+  ): Promise<string>;
+  // 라벨로 바꿔 저장한 Analysis_Data의 머리글을 원래 변수 이름으로 되돌린 파일
+  restoreHeaders(data: ArrayBuffer): Promise<ArrayBuffer>;
+  // 분석용 엑셀의 Codebook·Variable_Labels·Rules 시트와 원본 데이터 시트 이름 (없으면 빈 객체)
+  readCodebook(data: ArrayBuffer): Promise<{
+    codebook: Codebook;
+    raw_sheet: string | null;
+    rules: Rules;
+    variable_labels: VariableLabels;
+  }>;
 }
 
 export type EngineStatus =
@@ -183,6 +197,7 @@ export function createPyodideEngine(
       includeData,
       rules,
       excludeOutOfRange,
+      variableLabels,
       author,
     ) =>
       toArrayBuffer(
@@ -197,6 +212,7 @@ export function createPyodideEngine(
           excludeOutOfRange,
           author: { by: author?.by ?? "", at: localTimestamp(new Date()) },
           rawSheet: author?.rawSheet ?? "",
+          variableLabels,
         }),
       ),
     validateRules: (rules) => request({ type: "validateRules", rules }),
@@ -224,8 +240,19 @@ export function createPyodideEngine(
           author: { by, at: localTimestamp(new Date()) },
         }),
       ),
-    rScript: (fileName, codebook, sheet) =>
-      request({ type: "rScript", fileName, codebook, sheet }),
+    rScript: (fileName, codebook, variableLabels, columns, sheet) =>
+      request({
+        type: "rScript",
+        fileName,
+        codebook,
+        variableLabels,
+        columns,
+        sheet,
+      }),
+    restoreHeaders: async (data) =>
+      toArrayBuffer(
+        await request<Uint8Array>({ type: "restoreHeaders", data: copy(data) }),
+      ),
     readCodebook: (data) => request({ type: "readCodebook", data: copy(data) }),
   };
 }
