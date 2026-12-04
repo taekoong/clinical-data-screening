@@ -19,8 +19,14 @@ import {
   setRange,
   type RulesForm,
 } from "../rulesForm";
-import type { CodeLevel, ColumnProfile, Rules, VariableType } from "../types";
-import { inferredType, TYPE_LABELS } from "../variablesPlan";
+import type {
+  CodeLevel,
+  ColumnProfile,
+  Rules,
+  VariableLabels,
+  VariableType,
+} from "../types";
+import { inferredType, shownNames, TYPE_LABELS } from "../variablesPlan";
 import exampleRulesJson from "../../../data/study_rules.json?raw";
 
 interface Props {
@@ -81,6 +87,12 @@ export default function RulesPage({
     [dataFile],
   );
   const columns = [...profiles.keys()];
+  // 화면에는 변수 설정에서 붙인 라벨로 보여 주고, 규칙에는 원래 이름을 저장한다
+  const names = useMemo(
+    () => shownNames([...profiles.keys()], dataFile?.variableLabels),
+    [profiles, dataFile?.variableLabels],
+  );
+  const nameOf = (column: string) => names[column] ?? column;
   const [tab, setTab] = useState<RuleTab>("continuous");
   const [query, setQuery] = useState("");
 
@@ -88,8 +100,11 @@ export default function RulesPage({
     dataFile?.variableTypes?.[p.column] ?? inferredType(p);
   const ofType = (type: VariableType) =>
     (dataFile?.info.columns ?? []).filter((p) => typeOf(p) === type);
+  // 라벨과 원래 이름 어느 쪽으로도 찾는다
   const matches = (p: ColumnProfile) =>
-    p.column.toLowerCase().includes(query.trim().toLowerCase());
+    [p.column, nameOf(p.column)].some((name) =>
+      name.toLowerCase().includes(query.trim().toLowerCase()),
+    );
   const hasRule = (kind: "numeric" | "categorical" | "dates", column: string) =>
     form[kind].some((r) => r.column.trim() === column);
 
@@ -112,7 +127,9 @@ export default function RulesPage({
     };
   }, [engine, ready, rules]);
 
-  const errors = [...formErrors(form), ...ruleErrors];
+  const errors = [...formErrors(form), ...ruleErrors].map((e) =>
+    labelError(e, names),
+  );
   const missing = dataFile ? missingColumns(rules, columns) : [];
 
   // 데이터에 있는데 지금 유형과 맞지 않는 규칙 (예: 범주형으로 바꾼 Age에 남은 숫자 범위)
@@ -237,7 +254,9 @@ export default function RulesPage({
         )}
         <datalist id={COLUMN_LIST_ID}>
           {columns.map((c) => (
-            <option key={c} value={c} />
+            <option key={c} value={nameOf(c)}>
+              {nameOf(c) === c ? undefined : c}
+            </option>
           ))}
         </datalist>
       </section>
@@ -267,7 +286,7 @@ export default function RulesPage({
           <ul>
             {stray.map((r) => (
               <li key={`${r.kind}:${r.column}`}>
-                {r.column}: {r.label} (지금 유형:{" "}
+                {nameOf(r.column)}: {r.label} (지금 유형:{" "}
                 {TYPE_LABELS[typeOf(profiles.get(r.column)!)]}){" "}
                 <button
                   className="link-button"
@@ -359,8 +378,8 @@ export default function RulesPage({
                   const empty = !range.min.trim() && !range.max.trim();
                   return (
                     <div className="rule-row" key={p.column}>
-                      <span className="rule-name">
-                        {p.column}
+                      <span className="rule-name" title={p.column}>
+                        {nameOf(p.column)}
                         {form.allowMissing.includes(p.column) && (
                           <span className="muted small"> · 결측 허용</span>
                         )}
@@ -369,7 +388,7 @@ export default function RulesPage({
                         className="narrow"
                         inputMode="decimal"
                         placeholder="최소"
-                        aria-label={`${p.column} 최소`}
+                        aria-label={`${nameOf(p.column)} 최소`}
                         value={range.min}
                         onChange={(e) =>
                           setForm(
@@ -388,7 +407,7 @@ export default function RulesPage({
                         className="narrow"
                         inputMode="decimal"
                         placeholder="최대"
-                        aria-label={`${p.column} 최대`}
+                        aria-label={`${nameOf(p.column)} 최대`}
                         value={range.max}
                         onChange={(e) =>
                           setForm(
@@ -422,8 +441,8 @@ export default function RulesPage({
                       ?.allowed ?? [];
                   return (
                     <div className="rule-row" key={p.column}>
-                      <span className="rule-name">
-                        {p.column}
+                      <span className="rule-name" title={p.column}>
+                        {nameOf(p.column)}
                         {!allowed.length && (
                           <span className="muted small"> ⚠ 검사 안 함</span>
                         )}
@@ -457,8 +476,8 @@ export default function RulesPage({
                     setForm(setDateRule(form, p.column, { min, max }));
                   return (
                     <div className="rule-row" key={p.column}>
-                      <span className="rule-name">
-                        {p.column}
+                      <span className="rule-name" title={p.column}>
+                        {nameOf(p.column)}
                         {form.allowMissing.includes(p.column) && (
                           <span className="muted small"> · 결측 허용</span>
                         )}
@@ -481,14 +500,14 @@ export default function RulesPage({
                       </label>
                       <input
                         type="date"
-                        aria-label={`${p.column} 시작일`}
+                        aria-label={`${nameOf(p.column)} 시작일`}
                         value={row?.min ?? ""}
                         onChange={(e) => limits(e.target.value, row?.max ?? "")}
                       />
                       <span>~</span>
                       <input
                         type="date"
-                        aria-label={`${p.column} 종료일`}
+                        aria-label={`${nameOf(p.column)} 종료일`}
                         value={row?.max ?? ""}
                         onChange={(e) => limits(row?.min ?? "", e.target.value)}
                       />
@@ -510,6 +529,7 @@ export default function RulesPage({
                   {ofType("identifier").map((p) => (
                     <button
                       key={p.column}
+                      title={p.column}
                       className={`chip ${form.id.column.trim() === p.column ? "on" : ""}`}
                       onClick={() =>
                         update((f) => {
@@ -520,13 +540,14 @@ export default function RulesPage({
                         })
                       }
                     >
-                      {p.column}
+                      {nameOf(p.column)}
                     </button>
                   ))}
                 </div>
               )}
               <div className="rule-row">
                 <ColumnInput
+                  names={names}
                   value={form.id.column}
                   onChange={(v) => update((f) => void (f.id.column = v))}
                 />
@@ -556,10 +577,10 @@ export default function RulesPage({
               </p>
               <div className="chips">
                 {form.duplicateKeys.map((key, i) => (
-                  <span className="chip on" key={key}>
-                    {key}
+                  <span className="chip on" key={key} title={key}>
+                    {nameOf(key)}
                     <button
-                      aria-label={`${key} 빼기`}
+                      aria-label={`${nameOf(key)} 빼기`}
                       onClick={() =>
                         update((f) => void f.duplicateKeys.splice(i, 1))
                       }
@@ -569,6 +590,7 @@ export default function RulesPage({
                   </span>
                 ))}
                 <AddColumn
+                  names={names}
                   exclude={form.duplicateKeys}
                   onAdd={(column) =>
                     update((f) => void f.duplicateKeys.push(column))
@@ -602,6 +624,7 @@ export default function RulesPage({
                 {form.cross.map((row, i) => (
                   <div className="rule-row" key={i}>
                     <ColumnInput
+                      names={names}
                       value={row.left}
                       onChange={(v) =>
                         update((f) => void (f.cross[i].left = v))
@@ -619,6 +642,7 @@ export default function RulesPage({
                       ))}
                     </select>
                     <ColumnInput
+                      names={names}
                       value={row.right}
                       placeholder="컬럼 또는 숫자"
                       onChange={(v) =>
@@ -947,22 +971,54 @@ function Section({
   );
 }
 
+const RULE_PATHS = ["numeric_columns", "categorical_columns", "date_columns"];
+
+// 오류 문구에 들어 있는 변수 이름('SBP', numeric_columns.SBP)을 라벨로 바꾼다
+function labelError(error: string, names: VariableLabels) {
+  for (const [column, name] of Object.entries(names)) {
+    if (name === column) continue;
+    if (error.includes(`'${column}'`))
+      return error.replace(`'${column}'`, () => `'${name}'`);
+    for (const path of RULE_PATHS) {
+      const where = `${path}.${column}`;
+      if ([":", ".min:", ".max:"].some((end) => error.startsWith(where + end)))
+        return `${path}.${name}${error.slice(where.length)}`;
+    }
+  }
+  return error;
+}
+
+// 입력한 글자가 화면에 보이는 이름(라벨)이면 원래 변수 이름으로 바꾼다. 원래 이름을 적어도 된다
+function columnOf(text: string, names: VariableLabels) {
+  const shown = text.trim();
+  return Object.keys(names).find((column) => names[column] === shown) ?? text;
+}
+
 function ColumnInput({
   value,
   onChange,
   placeholder = "컬럼",
+  names = {},
 }: {
   value: string;
+  names?: VariableLabels;
   onChange: (value: string) => void;
   placeholder?: string;
 }) {
+  // 입력하는 동안에는 적은 글자를 그대로 두고, 칸을 벗어나면 라벨로 보여 준다
+  const [typing, setTyping] = useState<string | null>(null);
   return (
     <input
       className="column-input"
       list={COLUMN_LIST_ID}
       placeholder={placeholder}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
+      title={names[value] ? value : undefined}
+      value={typing ?? names[value] ?? value}
+      onChange={(e) => {
+        setTyping(e.target.value);
+        onChange(columnOf(e.target.value, names));
+      }}
+      onBlur={() => setTyping(null)}
     />
   );
 }
@@ -1071,14 +1127,16 @@ function AllowedValues({
 function AddColumn({
   exclude,
   onAdd,
+  names = {},
 }: {
   exclude: string[];
+  names?: VariableLabels;
   onAdd: (column: string) => void;
 }) {
   const [value, setValue] = useState("");
 
   function submit() {
-    const column = value.trim();
+    const column = columnOf(value, names).trim();
     if (column && !exclude.includes(column)) onAdd(column);
     setValue("");
   }
