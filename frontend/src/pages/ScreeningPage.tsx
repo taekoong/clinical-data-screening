@@ -9,12 +9,13 @@ import type { ScreeningEngine } from "../engine/engine";
 import { errorText } from "../files";
 import {
   isNumericIssue,
+  issueDescriber,
   issueLabel,
   REASON_PRESETS,
   SEVERITY_LABELS,
 } from "../issueTypes";
 import { countRules, formErrors, formToRules } from "../rulesForm";
-import { codeLabel } from "../variablesPlan";
+import { codeLabel, shownNames } from "../variablesPlan";
 import { saveWorkspace, savedWorkspace, screeningKey } from "../workspace";
 import {
   SEVERITIES,
@@ -23,6 +24,7 @@ import {
   type Issue,
   type ScreeningResult,
   type Severity,
+  type VariableLabels,
 } from "../types";
 
 interface Props {
@@ -275,6 +277,8 @@ export default function ScreeningPage({
           dataFile?.bytes === run.file.bytes && dataFile?.info.sheet === sheet
             ? dataFile.variableTypes
             : run.file.variableTypes,
+        // 검사한 뒤에 변수 설정에서 붙인 라벨도 남긴다
+        variableLabels: dataFile?.variableLabels ?? run.file.variableLabels,
         editedCells: (run.file.editedCells ?? 0) + list.length,
       };
 
@@ -363,6 +367,7 @@ export default function ScreeningPage({
       {run && (!dataFile || dataFile.bytes === run.file.bytes) && (
         <Results
           run={run}
+          variableLabels={dataFile?.variableLabels ?? run.file.variableLabels}
           currentFile={
             dataFile?.bytes === run.file.bytes &&
             dataFile.info.sheet === run.result.sheet
@@ -399,6 +404,7 @@ const PAGE_SIZE = 200;
 
 interface ResultsProps {
   run: Run;
+  variableLabels?: VariableLabels;
   currentFile: DataFile | null;
   engine: ScreeningEngine;
   onRecodeBusy: (busy: boolean) => void;
@@ -418,6 +424,7 @@ interface ResultsProps {
 
 function Results({
   run,
+  variableLabels,
   currentFile,
   engine,
   onRecodeBusy,
@@ -462,6 +469,13 @@ function Results({
     [result],
   );
 
+  // 변수 설정에서 붙인 라벨로 보여 준다. 검사와 수정은 원래 이름으로 한다
+  const names = useMemo(
+    () => shownNames(result.table.columns, variableLabels),
+    [result, variableLabels],
+  );
+  const describe = useMemo(() => issueDescriber(names), [names]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const order = { ERROR: 0, REVIEW: 1 };
@@ -472,7 +486,7 @@ function Results({
       .filter(
         (i) =>
           !q ||
-          [i.Cell, i.Original_Value, i.Description].some((t) =>
+          [i.Cell, i.Original_Value, describe(i)].some((t) =>
             t.toLowerCase().includes(q),
           ),
       )
@@ -480,7 +494,7 @@ function Results({
         (a, b) =>
           order[a.Severity] - order[b.Severity] || a.Excel_Row - b.Excel_Row,
       );
-  }, [result, severities, issueType, column, query]);
+  }, [result, severities, issueType, column, query, describe]);
 
   function toggle(severity: Severity) {
     const next = new Set(severities);
@@ -584,7 +598,9 @@ function Results({
         </div>
       )}
 
-      {run.file.codebook && <CodeLegend codebook={run.file.codebook} />}
+      {run.file.codebook && (
+        <CodeLegend codebook={run.file.codebook} names={names} />
+      )}
 
       <div className="segmented" role="tablist">
         <button
@@ -614,6 +630,7 @@ function Results({
                 file={currentFile}
                 engine={engine}
                 column={bulk.column}
+                columnName={names[bulk.column] ?? bulk.column}
                 initialSource={bulk.source}
                 onClose={() => setBulk(null)}
                 disabled={busy || recodeDisabled || pendingCount > 0}
@@ -634,6 +651,8 @@ function Results({
             reasons={reasons}
             onReason={onReason}
             codebook={run.file.codebook}
+            names={names}
+            describe={describe}
             onBulkChange={
               currentFile && !currentFile.codebook
                 ? (column, source) =>
@@ -676,7 +695,9 @@ function Results({
             <select value={column} onChange={(e) => setColumn(e.target.value)}>
               <option value="">모든 컬럼</option>
               {columns.map((c) => (
-                <option key={c}>{c}</option>
+                <option key={c} value={c}>
+                  {names[c] ?? c}
+                </option>
               ))}
             </select>
             <input
@@ -700,6 +721,8 @@ function Results({
             reasons={reasons}
             onReason={onReason}
             codebook={run.file.codebook}
+            names={names}
+            describe={describe}
           />
           {filtered.length > shown && (
             <button
@@ -742,10 +765,18 @@ interface IssueTableProps {
   reasons: Edits;
   onReason: (cell: string, reason: string) => void;
   codebook?: Codebook;
+  names: VariableLabels;
+  describe: (issue: Issue) => string;
 }
 
 // 코드, 라벨, 코드로 바꾸기 전 원래 값 (앞뒤 공백이 있는 값은 따옴표로 구분)
-function CodeLegend({ codebook }: { codebook: Codebook }) {
+function CodeLegend({
+  codebook,
+  names,
+}: {
+  codebook: Codebook;
+  names: VariableLabels;
+}) {
   return (
     <details className="code-legend">
       <summary>코드표</summary>
@@ -763,7 +794,7 @@ function CodeLegend({ codebook }: { codebook: Codebook }) {
             {Object.entries(codebook).flatMap(([column, levels]) =>
               levels.map((level, i) => (
                 <tr key={`${column}:${level.code}`}>
-                  <td>{i === 0 ? column : ""}</td>
+                  <td>{i === 0 ? (names[column] ?? column) : ""}</td>
                   <td className="mono">{level.code}</td>
                   <td>{level.label}</td>
                   <td className="mono value">
@@ -794,6 +825,8 @@ function IssueTable({
   reasons,
   onReason,
   codebook,
+  names,
+  describe,
 }: IssueTableProps) {
   return (
     <div className="table-wrap">
@@ -837,7 +870,7 @@ function IssueTable({
                   issue.Cell
                 )}
               </td>
-              <td>{issue.Column}</td>
+              <td title={issue.Column}>{names[issue.Column] ?? issue.Column}</td>
               <td className="mono value">
                 <ValueText
                   value={issue.Original_Value}
@@ -879,7 +912,7 @@ function IssueTable({
                 )}
               </td>
               <td>{issueLabel(issue.Issue_Type)}</td>
-              <td>{issue.Description}</td>
+              <td>{describe(issue)}</td>
             </tr>
           ))}
         </tbody>

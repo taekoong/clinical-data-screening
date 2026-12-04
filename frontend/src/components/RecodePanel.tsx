@@ -13,13 +13,15 @@ interface Props {
   onBusy: (busy: boolean) => void;
   onApplied: (file: DataFile) => Promise<void>;
   column: string;
+  // 화면에 보일 변수 이름 (라벨이 있으면 라벨)
+  columnName: string;
   initialSource: string;
   onClose: () => void;
   // Change_Log에 남길 작업자 이름
   changedBy: string;
 }
 
-export default function RecodePanel({ file, engine, disabled, pendingEdits, onBusy, onApplied, column, initialSource, onClose, changedBy }: Props) {
+export default function RecodePanel({ file, engine, disabled, pendingEdits, onBusy, onApplied, column, columnName, initialSource, onClose, changedBy }: Props) {
   const [source, setSource] = useState(initialSource);
   const [target, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
@@ -107,7 +109,7 @@ export default function RecodePanel({ file, engine, disabled, pendingEdits, onBu
   return (
     <section className="bulk-edit-panel" aria-label="값 일괄 변경">
       <div className="results-header">
-        <h3>{column} · 값 일괄 변경</h3>
+        <h3>{columnName} · 값 일괄 변경</h3>
         <button className="button button-ghost" onClick={onClose} disabled={busy}>닫기</button>
       </div>
       <p className="muted">
@@ -138,7 +140,7 @@ export default function RecodePanel({ file, engine, disabled, pendingEdits, onBu
       {error?.file === file && <p role="alert" className="message message-error">{error.message}</p>}
       {currentPreview && (
         <div>
-          <p><strong>{currentPreview.column}: {JSON.stringify(currentPreview.source)} → {JSON.stringify(currentPreview.target)} · 변경 예정 {currentPreview.edits.length}개 셀</strong></p>
+          <p><strong>{columnName}: {JSON.stringify(currentPreview.source)} → {JSON.stringify(currentPreview.target)} · 변경 예정 {currentPreview.edits.length}개 셀</strong></p>
           {currentPreview.edits.length ? <>
             <div className="table-wrap">
               <table>

@@ -14,7 +14,13 @@ import {
 } from "../issueTypes";
 import ValueText from "./ValueText";
 import { cellAddress, columnLetter, parseCell, type CellPos } from "../cells";
-import type { Codebook, Issue, Severity, SheetTable } from "../types";
+import type {
+  Codebook,
+  Issue,
+  Severity,
+  SheetTable,
+  VariableLabels,
+} from "../types";
 import { codeLabel } from "../variablesPlan";
 
 const ROW_HEIGHT = 32;
@@ -46,7 +52,14 @@ interface Props {
   onReason: (cell: string, reason: string) => void;
   // 코드를 적용한 파일의 코드북. 있으면 셀 값 옆에 라벨을 보여 준다
   codebook?: Codebook;
+  // 변수 이름 → 화면에 보일 이름 (라벨이 없으면 같은 이름)
+  names: VariableLabels;
+  describe: (issue: Issue) => string;
 }
+
+// 한글은 영문보다 넓다
+const textWidth = (text: string) =>
+  [...text].reduce((sum, ch) => sum + (ch > "\u2e80" ? 13 : 8), 0);
 
 export default function DataGrid({
   table,
@@ -60,10 +73,15 @@ export default function DataGrid({
   reasons,
   onReason,
   codebook,
+  names,
+  describe,
 }: Props) {
   const [onlyIssueRows, setOnlyIssueRows] = useState(false);
   const [showLabels, setShowLabels] = useState(true);
   const [scrollTop, setScrollTop] = useState(0);
+  const hasNames = table.columns.some((c) => (names[c] ?? c) !== c);
+  const nameOf = (column: string) =>
+    showLabels ? (names[column] ?? column) : column;
   const [draft, setDraft] = useState<Draft | null>(null);
   const draftRef = useRef<Draft | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -111,6 +129,9 @@ export default function DataGrid({
   const widths = useMemo(
     () =>
       table.columns.map((name, col) => {
+        const shown = showLabels ? (names[name] ?? name) : name;
+        // 머리글에는 열 문자(A, B…)도 함께 들어간다
+        const header = shown === name ? 0 : textWidth(shown) + 44;
         // 라벨이 길어도 표가 넓어지지 않도록 폭을 제한하고 나머지는 …로 줄인다
         const levels = showLabels ? codebook?.[name] : undefined;
         if (levels) {
@@ -118,14 +139,17 @@ export default function DataGrid({
             name.length,
             ...levels.map((l) => `${l.code} (${l.label})`.length),
           );
-          return Math.min(160, Math.max(72, widest * 12 + 24));
+          return Math.max(
+            Math.min(160, Math.max(72, widest * 12 + 24)),
+            Math.min(200, header),
+          );
         }
         let longest = name.length;
         for (const row of table.rows)
           longest = Math.max(longest, row[col].length);
-        return Math.min(240, Math.max(72, longest * 8 + 24));
+        return Math.min(240, Math.max(72, longest * 8 + 24, header));
       }),
-    [table, codebook, showLabels],
+    [table, codebook, names, showLabels],
   );
 
   const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
@@ -301,7 +325,7 @@ export default function DataGrid({
           }}
         >
           {selected
-            ? `${table.columns[selected.col]} 값 일괄 변경`
+            ? `${nameOf(table.columns[selected.col])} 값 일괄 변경`
             : "값 일괄 변경"}
         </button>
         <button
@@ -332,7 +356,7 @@ export default function DataGrid({
           />
           문제 있는 행만 보기
         </label>
-        {codebook && (
+        {(codebook || hasNames) && (
           <label className="inline">
             <input
               type="checkbox"
@@ -371,8 +395,11 @@ export default function DataGrid({
 
       <div className="formula-bar">
         <span className="cell-name mono">{address || "—"}</span>
-        <span className="column-name">
-          {selected ? table.columns[selected.col] : ""}
+        <span
+          className="column-name"
+          title={selected ? table.columns[selected.col] : undefined}
+        >
+          {selected ? nameOf(table.columns[selected.col]) : ""}
         </span>
         <input
           ref={inputRef}
@@ -451,7 +478,7 @@ export default function DataGrid({
 
       {selected && codebook?.[table.columns[selected.col]] && (
         <p className="small">
-          <strong>{table.columns[selected.col]} 코드:</strong>{" "}
+          <strong>{nameOf(table.columns[selected.col])} 코드:</strong>{" "}
           {codebook[table.columns[selected.col]]
             .map((level) => `${level.code} = ${level.label}`)
             .join(" · ")}
@@ -469,7 +496,7 @@ export default function DataGrid({
                 {SEVERITY_LABELS[issue.Severity]}
               </span>
               <strong>{issueLabel(issue.Issue_Type)}</strong>
-              <span>{issue.Description}</span>
+              <span>{describe(issue)}</span>
             </li>
           ))}
         </ul>
@@ -503,18 +530,20 @@ export default function DataGrid({
               {table.columns.map((name, col) => (
                 <th
                   key={col}
-                  title={name}
+                  title={
+                    nameOf(name) === name ? name : `${nameOf(name)} (${name})`
+                  }
                   className={selected?.col === col ? "current" : ""}
                 >
                   <button
                     className="grid-column-select"
-                    aria-label={`${name} 열 선택`}
+                    aria-label={`${nameOf(name)} 열 선택`}
                     disabled={disabled || !table.rows.length}
                     onClick={() => select({ row: rowIndices[0] ?? 0, col })}
                     onKeyDown={(e) => e.stopPropagation()}
                   >
                     <span className="col-letter">{columnLetter(col)}</span>{" "}
-                    {name}
+                    {nameOf(name)}
                   </button>
                 </th>
               ))}
@@ -557,7 +586,7 @@ export default function DataGrid({
                           label && `${cellValue} = ${label}`,
                           ...(cellIssues ?? []).map(
                             (i) =>
-                              `${issueLabel(i.Issue_Type)}: ${i.Description}`,
+                              `${issueLabel(i.Issue_Type)}: ${describe(i)}`,
                           ),
                         ]
                           .filter(Boolean)
