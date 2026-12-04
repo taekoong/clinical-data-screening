@@ -1,9 +1,10 @@
 import { useState } from "react";
 import type { DataFile, RulesDraft } from "../App";
 import type { ScreeningEngine } from "../engine/engine";
-import { errorText, fileStem } from "../files";
+import { columnLetter } from "../cells";
+import { errorText, fileProblem, fileStem } from "../files";
 import { countRules, formToRules, rulesToForm } from "../rulesForm";
-import type { Rules } from "../types";
+import type { Rules, WorkbookInfo } from "../types";
 
 const ANALYSIS_SHEET = "Analysis_Data";
 
@@ -15,6 +16,17 @@ interface Props {
   // 앱에서 받은 파일의 Rules 시트를 검사 규칙으로 불러온다
   draft: RulesDraft;
   onDraft: (draft: RulesDraft) => void;
+}
+
+// 머리글이 빈 열은 pandas가 'Unnamed: 3'이라는 이름을 붙인다. 값도 없는 열은 서식만 남은 것이라 넘어간다
+function headerWarning(info: WorkbookInfo) {
+  const unnamed = info.columns.flatMap((c, i) =>
+    /^Unnamed: \d+$/.test(c.column) && c.filled ? [columnLetter(i)] : [],
+  );
+  if (!unnamed.length) return "";
+  return unnamed.length >= info.columns.length / 2
+    ? "첫 번째 줄에서 변수 이름을 찾지 못했습니다. 표 위에 제목이나 빈 줄이 있으면 엑셀에서 그 줄을 지우고, 변수 이름이 1행에 오도록 저장한 뒤 다시 올려 주세요."
+    : `변수 이름(1행)이 비어 있는 열이 있습니다: ${unnamed.join(", ")}열. 엑셀에서 이름을 적은 뒤 다시 올려 주세요.`;
 }
 
 // 엑셀 파일 선택 + 시트 선택. 선택하면 컬럼 분석 결과(info)를 함께 보관한다.
@@ -117,8 +129,18 @@ export default function DataFilePicker({
 
   async function onFile(file: File | undefined) {
     if (!file) return;
-    await load(file.name, await file.arrayBuffer());
+    const bytes = await file.arrayBuffer();
+    // 잘못 고른 파일이면 지금 작업은 그대로 두고 이유만 알려 준다
+    const problem = fileProblem(bytes);
+    if (problem) {
+      setNotice("");
+      setError(`${file.name}: ${problem}`);
+      return;
+    }
+    await load(file.name, bytes);
   }
+
+  const warning = dataFile && !busy ? headerWarning(dataFile.info) : "";
 
   return (
     <div className="picker">
@@ -136,7 +158,11 @@ export default function DataFilePicker({
         />
       </label>
 
-      {busy && <span className="muted">파일 분석 중…</span>}
+      {busy && (
+        <span className="muted">
+          파일 분석 중… 행이 많으면 시간이 조금 걸립니다.
+        </span>
+      )}
 
       {dataFile && !busy && (
         <>
@@ -162,6 +188,7 @@ export default function DataFilePicker({
 
       {error && <p className="message message-error">{error}</p>}
       {notice && <p className="message message-ok">{notice}</p>}
+      {warning && <p className="message message-warning">{warning}</p>}
     </div>
   );
 }
