@@ -20,6 +20,7 @@ import ScreeningPage, { type ScreeningStatus } from "./pages/ScreeningPage";
 import RulesPage from "./pages/RulesPage";
 import VariableSetupPage from "./pages/VariableSetupPage";
 import VariablesPage from "./pages/VariablesPage";
+import { WORKER_INPUT_ID } from "./workerField";
 import {
   clearWorkspace,
   loadWorkspace,
@@ -235,6 +236,7 @@ function Workbench({ initial }: { initial: Workspace }) {
           <label className="inline small worker-field">
             작업자
             <input
+              id={WORKER_INPUT_ID}
               value={worker}
               placeholder="이름"
               aria-label="작업자 이름"
@@ -367,7 +369,8 @@ function Workbench({ initial }: { initial: Workspace }) {
           </button>
         )}
         <span className="grow" />
-        {next && (
+        {/* ① 변수 설정은 코드와 채울 값을 적용하고 넘어가야 하므로 그 화면의 버튼만 쓴다 */}
+        {next && !(tab === "setup" && dataFile) && (
           <button className="button" onClick={() => go(next)}>
             다음: {STEP_LABELS[next]} →
           </button>

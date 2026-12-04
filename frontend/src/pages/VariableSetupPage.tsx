@@ -28,6 +28,7 @@ import {
   type CodeInputs,
   type CodeRow,
 } from "../variablesPlan";
+import { focusWorker } from "../workerField";
 import { saveWorkspace, savedWorkspace, setupKey } from "../workspace";
 
 const TYPES = Object.keys(TYPE_LABELS) as VariableType[];
@@ -131,6 +132,8 @@ function Setup({
   }
   const [exportError, setExportError] = useState("");
   const [exporting, setExporting] = useState(false);
+  // [다음 단계]를 눌렀는데 빠진 것이 있으면 버튼 바로 아래에 알린다 (채우면 저절로 사라진다)
+  const [tried, setTried] = useState(false);
   const activeProfile = profiles.find((p) => p.column === active);
 
   const typeOf = (p: ColumnProfile): VariableType =>
@@ -188,8 +191,9 @@ function Setup({
       if (value && p.missing && canFill(p)) fills[p.column] = value;
     }
   const hasCodes = Object.keys(codebook).length > 0;
-  const canExport =
-    (hasCodes || Object.keys(fills).length > 0) && codeErrors.length === 0;
+  // 적용할 코드나 채울 값이 있으면 분석용 데이터를 만들고, 없으면 바로 다음으로 간다
+  const toApply = hasCodes || Object.keys(fills).length > 0;
+  const needWorker = toApply && !worker.trim();
   const editButton = dataFile.codebook ? "코드 수정" : "채울 값 수정";
 
   function setType(column: string, type: VariableType) {
@@ -264,14 +268,15 @@ function Setup({
 
   // Analysis_Data 시트를 만들고, 이후 규칙·스크리닝은 이 시트를 기준으로 한다
   async function applyCodes() {
-    if (!canExport) {
-      onNext();
+    if (codeErrors.length || needWorker) {
+      setTried(true);
+      window.scrollTo({ top: 0 });
+      if (needWorker) focusWorker();
       return;
     }
-    if (!worker.trim()) {
-      setExportError(
-        "화면 오른쪽 위의 [작업자]에 이름을 입력해야 다음으로 갈 수 있습니다. 코드와 채운 값을 누가 정했는지 파일에 남습니다.",
-      );
+    setTried(false);
+    if (!toApply) {
+      onNext();
       return;
     }
     setExporting(true);
@@ -351,6 +356,24 @@ function Setup({
     row?.scrollIntoView({ block: "nearest" });
   }
 
+  const nextButton = applied ? (
+    <button className="button button-primary" onClick={onNext}>
+      다음: 검사 규칙 →
+    </button>
+  ) : (
+    <button
+      className="button button-primary"
+      disabled={exporting}
+      onClick={applyCodes}
+    >
+      {exporting
+        ? "분석용 데이터 만드는 중…"
+        : toApply
+          ? "다음 단계 →"
+          : "다음: 검사 규칙 →"}
+    </button>
+  );
+
   return (
     <section className="card">
       <div className="section-header">
@@ -383,30 +406,39 @@ function Setup({
           </Help>
         </h2>
         <div className="toolbar">
-          {applied ? (
-            <>
-              <button
-                className="button"
-                disabled={exporting}
-                onClick={resetCodes}
-              >
-                {editButton}
-              </button>
-              <button className="button button-primary" onClick={onNext}>
-                다음: 검사 규칙 →
-              </button>
-            </>
-          ) : (
+          {applied && (
             <button
-              className="button button-primary"
-              disabled={exporting || codeErrors.length > 0}
-              onClick={applyCodes}
+              className="button"
+              disabled={exporting}
+              onClick={resetCodes}
             >
-              {canExport ? "다음 단계 →" : "다음: 검사 규칙 →"}
+              {editButton}
             </button>
           )}
+          {nextButton}
         </div>
       </div>
+      {tried && needWorker && (
+        <p className="message message-error" role="alert">
+          화면 오른쪽 위의 [작업자]에 이름을 입력해야 다음으로 갈 수 있습니다.
+          코드와 채운 값을 누가 정했는지 파일에 남습니다.
+        </p>
+      )}
+      {tried && codeErrors.length > 0 && (
+        <div className="message message-error" role="alert">
+          <strong>코드표를 고쳐야 다음으로 갈 수 있습니다.</strong>
+          <ul>
+            {codeErrors.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {exportError && (
+        <p className="message message-error" role="alert">
+          {exportError}
+        </p>
+      )}
       <p className="muted">
         추천 유형이 틀리면 바꾸고, 범주형은 값마다 숫자 코드와 라벨을
         확인하세요. 코드는 자동으로 채운 초안입니다.
@@ -605,7 +637,7 @@ function Setup({
         {applied &&
           " 분석용 데이터를 만들었으므로 검사 규칙과 스크리닝은 분석용 데이터 시트를 검사합니다."}
       </p>
-      {codeErrors.length > 0 && (
+      {!tried && codeErrors.length > 0 && (
         <div className="message message-error">
           <ul>
             {codeErrors.map((e) => (
@@ -620,7 +652,7 @@ function Setup({
           있습니다: {uncoded.join(", ")}
         </div>
       )}
-      {exportError && <p className="message message-error">{exportError}</p>}
+      <div className="toolbar setup-next">{nextButton}</div>
     </section>
   );
 }

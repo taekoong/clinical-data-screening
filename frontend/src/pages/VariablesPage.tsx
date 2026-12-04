@@ -143,6 +143,8 @@ function Variables({
   const [bins, setBins] = useState<BinSettings>(saved?.bins ?? {});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // 받기 버튼은 화면 아래에 있으므로 받다가 생긴 문제는 그 옆에 따로 보여 준다
+  const [downloadError, setDownloadError] = useState("");
   const [excludeOutOfRange, setExcludeOutOfRange] = useState(
     saved?.excludeOutOfRange ?? false,
   );
@@ -338,13 +340,13 @@ function Variables({
 
   async function download(includeData: boolean) {
     if (includeData && !worker.trim()) {
-      setError(
+      setDownloadError(
         "화면 오른쪽 위의 [작업자]에 이름을 입력해야 받을 수 있습니다. 규칙과 코드표에 누가 정했는지 남습니다.",
       );
       return;
     }
     setBusy(true);
-    setError("");
+    setDownloadError("");
     try {
       const plan = includeData ? check.plan : { bins: [] };
       const bytes = await engine.exportVariables(
@@ -363,7 +365,7 @@ function Variables({
         includeData ? dataFileName : `${stem}_summary.xlsx`,
       );
     } catch (e) {
-      setError(`파일을 만들지 못했습니다: ${errorText(e)}`);
+      setDownloadError(`파일을 만들지 못했습니다: ${errorText(e)}`);
     } finally {
       setBusy(false);
     }
@@ -371,7 +373,7 @@ function Variables({
 
   async function downloadRScript() {
     setBusy(true);
-    setError("");
+    setDownloadError("");
     try {
       // 받는 파일에서는 분석할 데이터가 항상 Analysis_Data 시트에 있다
       const script = await engine.rScript(
@@ -388,7 +390,7 @@ function Variables({
         `${stem}_load_data.R`,
       );
     } catch (e) {
-      setError(`R 코드를 만들지 못했습니다: ${errorText(e)}`);
+      setDownloadError(`R 코드를 만들지 못했습니다: ${errorText(e)}`);
     } finally {
       setBusy(false);
     }
@@ -653,6 +655,11 @@ function Variables({
             </button>
           </div>
         </div>
+        {downloadError && (
+          <p className="message message-error" role="alert">
+            {downloadError}
+          </p>
+        )}
 
         <div className="picker">
           <span className="muted">요약표만 필요할 때</span>

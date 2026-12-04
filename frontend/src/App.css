@@ -1221,3 +1221,8 @@ table.variable-list tr.active td:first-child {
 .help-body p + p {
   margin-top: 6px;
 }
+
+/* 변수 목록이 길어도 아래에서 바로 다음으로 갈 수 있게 같은 버튼을 한 번 더 둔다 */
+.setup-next {
+  justify-content: flex-end;
+}
