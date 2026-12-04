@@ -48,7 +48,7 @@ def test_missing_rule_column_warns(rules):
 
 
 @pytest.mark.parametrize("broken, message", [
-    ({"numeric_columns": {"Age": {"min": 18}}}, "min과 max"),
+    ({"numeric_columns": {"Age": {"min": 18}}}, "최소와 최대"),
     ({"numeric_columns": {"Age": {"min": 100, "max": 18}}}, "보다 큽니다"),
     ({"cross_checks": [{"left": "SBP", "op": "=>", "right": "DBP"}]}, "연산자"),
     ({"id_column": {"column": "Subject_ID", "pattern": "SUBJ-("}}, "정규식"),

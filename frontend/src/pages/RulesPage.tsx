@@ -971,18 +971,18 @@ function Section({
   );
 }
 
-const RULE_PATHS = ["numeric_columns", "categorical_columns", "date_columns"];
+const RULE_PATHS = ["숫자 범위", "범주형 허용값", "날짜"];
 
-// 오류 문구에 들어 있는 변수 이름('SBP', numeric_columns.SBP)을 라벨로 바꾼다
+// 오류 문구에 들어 있는 변수 이름('SBP', 숫자 범위 · SBP)을 라벨로 바꾼다
 function labelError(error: string, names: VariableLabels) {
   for (const [column, name] of Object.entries(names)) {
     if (name === column) continue;
     if (error.includes(`'${column}'`))
       return error.replace(`'${column}'`, () => `'${name}'`);
     for (const path of RULE_PATHS) {
-      const where = `${path}.${column}`;
-      if ([":", ".min:", ".max:"].some((end) => error.startsWith(where + end)))
-        return `${path}.${name}${error.slice(where.length)}`;
+      const where = `${path} · ${column}`;
+      if (error.startsWith(`${where}:`))
+        return `${path} · ${name}${error.slice(where.length)}`;
     }
   }
   return error;
