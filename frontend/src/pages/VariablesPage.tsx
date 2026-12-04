@@ -204,7 +204,6 @@ function Variables({
       .filter((k) => !(k.key in cached));
   }, [active, activeType, activeKey, variables, keyOf, cached]);
   const pendingKey = pending.map((k) => k.key).join("\n");
-  const computing = ready && pending.length > 0 && failed !== pendingKey;
   const stats = useMemo(
     () =>
       Object.entries(variables).flatMap(([column, type]) => {
