@@ -5,6 +5,7 @@ import type {
   VariableStats,
   VariableType,
   CodeLevel,
+  VariableLabels,
 } from "./types";
 
 // 화면 입력값 그대로 보관 (숫자로 바꾸기 전). 코드 칸을 비워 두면 기본 코드(1, 2, 3…)를 쓴다
@@ -35,6 +36,39 @@ export const TYPE_HELP: Record<VariableType, string> = {
 
 export function inferredType(profile: ColumnProfile): VariableType {
   return profile.suggested === "exclude" ? "text" : profile.suggested;
+}
+
+// 입력한 변수 라벨 중 비어 있지 않고 지금 데이터에 있는 것만 (데이터의 열 순서대로)
+export function cleanLabels(
+  labels: VariableLabels | undefined,
+  profiles: ColumnProfile[],
+): VariableLabels {
+  const result: VariableLabels = {};
+  for (const { column } of profiles) {
+    const label = labels?.[column]?.trim();
+    if (label) result[column] = label;
+  }
+  return result;
+}
+
+// 화면에 보일 변수 이름. 라벨이 있으면 라벨만, 다른 변수와 겹치면 구분되도록 원래 이름을 붙인다
+// (받는 파일의 머리글을 만드는 variables.py의 shown_names와 같은 규칙)
+export function shownNames(
+  columns: string[],
+  labels: VariableLabels | undefined,
+): VariableLabels {
+  const name = (column: string) => labels?.[column]?.trim() || column;
+  const counts = new Map<string, number>();
+  for (const column of columns)
+    counts.set(name(column), (counts.get(name(column)) ?? 0) + 1);
+  return Object.fromEntries(
+    columns.map((column) => [
+      column,
+      counts.get(name(column))! > 1 && name(column) !== column
+        ? `${name(column)} (${column})`
+        : name(column),
+    ]),
+  );
 }
 
 // 처음 선택: 값이 없는 컬럼과 자유 텍스트는 빼고 고른다

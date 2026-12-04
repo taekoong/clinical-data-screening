@@ -13,6 +13,7 @@ import ValueText from "../components/ValueText";
 import { errorText } from "../files";
 import {
   checkRows,
+  cleanLabels,
   defaultRows,
   inferredType,
   inputsFromCodebook,
@@ -179,6 +180,35 @@ function Setup({
     });
   }
 
+  // 라벨은 이름표일 뿐 데이터를 바꾸지 않으므로 코드로 바꾼 뒤에도 고칠 수 있다
+  const labels = cleanLabels(dataFile.variableLabels, profiles);
+  const activeLabel = labels[active];
+  const sameLabel = activeLabel
+    ? profiles.filter(
+        (p) =>
+          p.column !== active && (labels[p.column] ?? p.column) === activeLabel,
+      )
+    : [];
+
+  function setLabel(column: string, label: string) {
+    onDataFile({
+      ...dataFile,
+      variableLabels: { ...dataFile.variableLabels, [column]: label },
+    });
+  }
+
+  // 라벨을 이어서 입력하도록 Enter를 누르면 다음 변수로 (한글 조합 중의 Enter는 제외)
+  function onLabelKey(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    const next = profiles[profiles.findIndex((p) => p.column === active) + 1];
+    if (!next) return;
+    setActive(next.column);
+    document
+      .getElementById(rowId(next.column))
+      ?.scrollIntoView({ block: "nearest" });
+  }
+
   function updateRow(column: string, row: CodeRow) {
     const next = {
       ...codeInputs,
@@ -309,6 +339,10 @@ function Setup({
               됩니다.
             </p>
             <p>
+              변수 라벨은 스크리닝, 요약표, 받는 엑셀의 분석용 데이터 머리글에
+              변수 이름 대신 보입니다.
+            </p>
+            <p>
               [코드로 바꾸기]를 누르면 엑셀에 분석용 데이터 시트
               (Analysis_Data)와 코드표(Codebook) 시트가 생깁니다. 원본 시트는
               그대로 남습니다.
@@ -386,6 +420,9 @@ function Setup({
                         >
                           {p.column}
                         </button>
+                        {labels[p.column] && (
+                          <div className="muted small">{labels[p.column]}</div>
+                        )}
                       </td>
                       <td>
                         <span
@@ -462,6 +499,25 @@ function Setup({
                   결측 허용
                 </label>
               </div>
+              <label className="inline variable-label-field">
+                변수 라벨
+                <input
+                  className="grow"
+                  aria-label={`${active} 변수 라벨`}
+                  placeholder="비워두면 변수 그대로 사용"
+                  value={dataFile.variableLabels?.[active] ?? ""}
+                  onChange={(e) => setLabel(active, e.target.value)}
+                  onKeyDown={onLabelKey}
+                />
+                <span className="muted small">Enter: 다음 변수</span>
+              </label>
+              {sameLabel.length > 0 && (
+                <p className="message message-warning small">
+                  {sameLabel.map((p) => p.column).join(", ")}와(과) 이름이
+                  같습니다. 구분되도록 라벨 뒤에 원래 변수 이름을 함께
+                  적습니다.
+                </p>
+              )}
               {applied?.[active] ? (
                 <AppliedCodes levels={applied[active]} />
               ) : !applied &&

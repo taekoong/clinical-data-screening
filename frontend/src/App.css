@@ -1043,6 +1043,14 @@ table.variable-list tr.active td:first-child {
   word-break: break-all;
 }
 
+.variable-label-field {
+  display: flex;
+}
+
+.variable-label-field input {
+  min-width: 0;
+}
+
 .detail-settings {
   display: flex;
   align-items: center;

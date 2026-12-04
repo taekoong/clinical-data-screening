@@ -208,3 +208,6 @@ export interface CodeLevel {
 }
 
 export type Codebook = Record<string, CodeLevel[]>;
+
+// 변수 이름에 붙인 라벨 (예: SBP → 수축기혈압). 데이터의 열 이름은 바꾸지 않는다
+export type VariableLabels = Record<string, string>;
